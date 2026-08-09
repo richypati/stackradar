@@ -3,6 +3,7 @@
 document.addEventListener('DOMContentLoaded', () => {
   initHeroScanner();
   initSandboxForm();
+  initModalCheckoutForm();
   loadSystemStats();
 });
 
@@ -122,49 +123,80 @@ function initSandboxForm() {
   });
 }
 
-// 3. API Key Generation Request Prompt
-async function requestKey(tier = 'free') {
-  if (tier !== 'free') {
-    const email = prompt(`Subscribe to ${tier.toUpperCase()} Tier.\n\nEnter your email address to link your Stripe subscription & API Key:`);
+const PLAN_DETAILS = {
+  free: { title: 'Free Developer Access', price: '$0 <span>/ mo</span>', quota: '250 calls/mo' },
+  starter: { title: 'Starter Subscription', price: '$29 <span>/ mo</span>', quota: '10,000 calls/mo' },
+  pro: { title: 'Pro Subscription', price: '$99 <span>/ mo</span>', quota: '100,000 calls/mo' },
+  scale: { title: 'Scale Subscription', price: '$249 <span>/ mo</span>', quota: '500,000 calls/mo' }
+};
+
+function requestKey(tier = 'starter') {
+  openCheckoutModal(tier);
+}
+
+function openCheckoutModal(tier = 'starter') {
+  const modal = document.getElementById('checkout-modal');
+  const planInfo = PLAN_DETAILS[tier] || PLAN_DETAILS.starter;
+  
+  if (!modal) return;
+  
+  document.getElementById('modal-selected-tier').value = tier;
+  document.getElementById('modal-tier-badge').textContent = `${tier.toUpperCase()} TIER`;
+  document.getElementById('modal-plan-title').textContent = planInfo.title;
+  document.getElementById('modal-plan-price').innerHTML = planInfo.price;
+  
+  modal.style.display = 'flex';
+}
+
+function closeCheckoutModal() {
+  const modal = document.getElementById('checkout-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+function initModalCheckoutForm() {
+  const modalForm = document.getElementById('modal-checkout-form');
+  if (!modalForm) return;
+
+  modalForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const emailInput = document.getElementById('modal-email-input');
+    const tierInput = document.getElementById('modal-selected-tier');
+    const submitBtn = document.getElementById('modal-submit-btn');
+
+    const email = emailInput.value.trim();
+    const tier = tierInput.value || 'starter';
+
     if (!email || !email.includes('@')) return;
 
+    submitBtn.disabled = true;
+    submitBtn.textContent = '⚡ Processing Checkout...';
+
     try {
-      const res = await fetch('/api/webhooks/checkout', {
+      const endpoint = tier === 'free' ? '/api/v1/keys/generate' : '/api/webhooks/checkout';
+      const payload = tier === 'free' ? { email, tier: 'free' } : { customer_email: email, plan_tier: tier };
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ customer_email: email, plan_tier: tier })
+        body: JSON.stringify(payload)
       });
       const json = await res.json();
+
       if (json.success) {
-        alert(`🎉 Stripe Payment Received & Key Activated!\n\nEmail: ${json.email}\nTier: ${json.tier.toUpperCase()}\nKey: ${json.key_provisioned}\nQuota: ${json.quota.toLocaleString()} requests/month\n\nDirecting to Developer Dashboard...`);
+        const key = json.key_provisioned || (json.data && json.data.key);
+        closeCheckoutModal();
+        alert(`🎉 Checkout & Key Activation Successful!\n\nEmail: ${email}\nTier: ${tier.toUpperCase()}\nAPI Key: ${key}\n\nRedirecting to Developer Portal...`);
         window.location.href = '/dashboard.html';
+      } else {
+        alert(`Checkout error: ${json.message}`);
       }
     } catch (err) {
-      alert(`Payment processing failed: ${err.message}`);
+      alert(`Checkout failed: ${err.message}`);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '🔒 Complete Secure Checkout';
     }
-    return;
-  }
-
-  const email = prompt(`Provision FREE Tier API Key.\n\nEnter your email address:`);
-  if (!email || !email.includes('@')) return;
-
-  try {
-    const res = await fetch('/api/v1/keys/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, tier: 'free' })
-    });
-    const json = await res.json();
-
-    if (json.success) {
-      alert(`🎉 Free API Key Created!\n\nKey: ${json.data.key}\nMonthly Quota: 250 requests\n\nDirecting to Developer Dashboard...`);
-      window.location.href = '/dashboard.html';
-    } else {
-      alert(`Error: ${json.message}`);
-    }
-  } catch (err) {
-    alert(`Key generation failed: ${err.message}`);
-  }
+  });
 }
 
 function createNewKeyModal() {
