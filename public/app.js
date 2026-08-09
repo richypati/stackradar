@@ -215,35 +215,37 @@ function initModalCheckoutForm() {
     if (!email || !email.includes('@')) return;
 
     submitBtn.disabled = true;
-    submitBtn.textContent = '⚡ Processing Checkout...';
+    submitBtn.textContent = '⚡ Redirecting to Stripe Gateway...';
 
     try {
-      const endpoint = tier === 'free' ? '/api/v1/keys/generate' : '/api/webhooks/checkout';
-      const payload = tier === 'free' ? { email, tier: 'free' } : { customer_email: email, plan_tier: tier };
-
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/v1/checkout/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ email, tier })
       });
       const json = await res.json();
 
       if (json.success) {
+        if (json.stripe_url) {
+          showToast('Redirecting to Stripe Secure Checkout...', 'success');
+          window.location.href = json.stripe_url;
+          return;
+        }
+
         const key = json.key_provisioned || (json.data && json.data.key);
         if (key) {
           localStorage.setItem('stackradar_api_key', key);
         }
-        
-        // Render in-page success view inside modal
+
         const formState = document.getElementById('modal-form-state');
         const successState = document.getElementById('modal-success-state');
         const keyOutput = document.getElementById('modal-key-output');
-        
+
         if (formState) formState.style.display = 'none';
         if (successState) successState.style.display = 'block';
         if (keyOutput) keyOutput.value = key;
-        
-        showToast('Payment confirmed & API key activated!', 'success');
+
+        showToast('Free API Key Activated!', 'success');
       } else {
         showToast(json.message || 'Checkout failed', 'error');
       }

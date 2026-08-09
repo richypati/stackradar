@@ -156,7 +156,44 @@ app.get('/api/v1/system/stats', (req, res) => {
   res.json({ success: true, data: getSystemStats() });
 });
 
-const { generateKeyActivationEmail } = require('./lib/payments');
+const { generateKeyActivationEmail, createStripeCheckoutSession } = require('./lib/payments');
+
+// Dynamic Stripe Checkout Session Creator
+app.post('/api/v1/checkout/session', async (req, res) => {
+  const { email, tier } = req.body;
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ error: 'Bad Request', message: 'Valid email address is required.' });
+  }
+
+  // Free Tier requires no credit card
+  if (tier === 'free') {
+    const keyData = createApiKey(email, 'free');
+    return res.json({
+      success: true,
+      free_tier: true,
+      key_provisioned: keyData.key,
+      email: keyData.email,
+      tier: 'free',
+      quota: keyData.quota
+    });
+  }
+
+  try {
+    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const origin = `${protocol}://${host}`;
+
+    const session = await createStripeCheckoutSession(email, tier || 'starter', origin);
+    res.json({
+      success: true,
+      stripe_url: session.url,
+      session_id: session.id
+    });
+  } catch (err) {
+    console.error('[Stripe Session Error]', err.message);
+    res.status(500).json({ error: 'Checkout Error', message: err.message });
+  }
+});
 
 // Automated Payment Webhook Handler (Stripe / LemonSqueezy)
 app.post('/api/webhooks/checkout', (req, res) => {
