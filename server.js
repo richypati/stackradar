@@ -14,6 +14,8 @@ const {
 const { analyzeDomain } = require('./lib/prober');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML } = require('./lib/seo');
 
+const rateLimit = require('express-rate-limit');
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -24,6 +26,16 @@ app.use(helmet({
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+
+// DoS Protection: IP Rate Limiting for Public Endpoints (60 req / min)
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: { error: 'Too Many Requests', message: 'IP Rate limit exceeded. Try again in 60 seconds.' }
+});
+
+app.use('/api/v1/analyze', apiLimiter);
+app.use('/api/v1/keys/generate', apiLimiter);
 
 // Authentication & Quota Middleware for API
 function authenticateApiKey(req, res, next) {
