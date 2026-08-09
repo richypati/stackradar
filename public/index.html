@@ -6,9 +6,6 @@
   <title>StackRadar | Real-Time Tech Stack & Security Audit API for B2B</title>
   <meta name="description" content="Discover frontend frameworks, cloud infrastructure, analytics, and security header audits for any website instantly via StackRadar REST API.">
   <link rel="stylesheet" href="/style.css">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
 
@@ -21,8 +18,8 @@
       </a>
       <nav class="nav-links">
         <a href="#features">Features</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#docs">API Docs</a>
+        <a href="#pricing">Pricing Tiers</a>
+        <a href="#docs">API Specs</a>
         <a href="/dashboard.html">Developer Portal</a>
         <a href="#pricing" class="btn btn-primary btn-sm">Get Free API Key</a>
       </nav>
@@ -33,20 +30,32 @@
   <section class="hero-section">
     <div class="container">
       <div class="hero-pill">
-        <span>🚀 Autonomous B2B Data Intelligence Engine v1.0</span>
+        <span class="pulse-dot"></span>
+        <span>System Operational • Sub-38ms API Latency</span>
       </div>
-      <h1 class="hero-title">Real-Time Domain Tech Stack & Security Audit API</h1>
-      <p class="hero-subtitle">Instantly detect frameworks, cloud providers, analytics, SSL validity, and HTTP security headers for any domain programmatically.</p>
+      
+      <h1 class="hero-title">Real-Time Domain <span class="text-gradient">Tech Stack & Security Audit API</span></h1>
+      <p class="hero-subtitle">Detect frameworks, cloud infrastructure, analytics, SSL validity, and security headers for any domain programmatically in under 50ms.</p>
       
       <!-- Interactive Domain Scanner Demo -->
       <form id="hero-scanner-form" class="search-box">
-        <input type="text" id="domain-input" class="search-input" placeholder="Enter any domain (e.g., github.com, stripe.com)" required autocomplete="off">
+        <input type="text" id="domain-input" class="search-input" placeholder="Enter domain (e.g. github.com, stripe.com, vercel.com)" required autocomplete="off">
         <button type="submit" id="scan-btn" class="btn btn-primary">
-          <span id="scan-btn-text">Scan Domain</span>
+          <span id="scan-btn-text">⚡ Scan Domain</span>
         </button>
       </form>
 
-      <!-- Live Scan Output Modal/Container -->
+      <!-- Quick Domain Search Chips -->
+      <div class="quick-chips">
+        <span>Try quick scan:</span>
+        <button type="button" class="chip" onclick="quickScan('github.com')">github.com</button>
+        <button type="button" class="chip" onclick="quickScan('stripe.com')">stripe.com</button>
+        <button type="button" class="chip" onclick="quickScan('vercel.com')">vercel.com</button>
+        <button type="button" class="chip" onclick="quickScan('shopify.com')">shopify.com</button>
+        <button type="button" class="chip" onclick="quickScan('openai.com')">openai.com</button>
+      </div>
+
+      <!-- Live Scan Output Container -->
       <div id="live-result" class="scanner-results card text-left">
         <!-- Dynamically populated by JS -->
       </div>
@@ -55,67 +64,61 @@
 
   <!-- Features Grid -->
   <section id="features" class="container" style="padding: 4rem 1.5rem;">
-    <h2 class="text-center" style="margin-bottom: 2.5rem;">Built For High-Scale B2B Intelligence</h2>
+    <h2 class="text-center" style="margin-bottom: 0.5rem;">Built For High-Scale B2B Intelligence</h2>
+    <p class="text-center" style="margin-bottom: 3rem;">Ultra-fast payload delivery with zero infrastructure overhead.</p>
+
     <div class="grid grid-3">
       <div class="card">
-        <div style="font-size: 2.2rem; margin-bottom: 0.8rem;">⚡</div>
-        <h3>Tech Stack Fingerprinting</h3>
-        <p>Detect 100+ technologies including React, Next.js, Vue, Tailwind, Shopify, WordPress, Cloudflare, Stripe, Segment, and Vercel in <50ms.</p>
+        <div style="font-size: 2.4rem; margin-bottom: 0.8rem;">⚡</div>
+        <h3>Tech Fingerprinting</h3>
+        <p>Identify 100+ web frameworks, CMSs, payment gateways, analytics tools, and UI libraries in real-time.</p>
       </div>
 
       <div class="card">
-        <div style="font-size: 2.2rem; margin-bottom: 0.8rem;">🛡️</div>
+        <div style="font-size: 2.4rem; margin-bottom: 0.8rem;">🛡️</div>
         <h3>Security & SSL Audit</h3>
-        <p>Automated evaluation of HSTS, CSP, Clickjacking, MIME headers, and SSL certificate validity with instant grade assignment (A+ to C).</p>
+        <p>Instant evaluation of HSTS, CSP, Clickjacking, MIME headers, and TLS certificate validity with letter grades (A+ to C).</p>
       </div>
 
       <div class="card">
-        <div style="font-size: 2.2rem; margin-bottom: 0.8rem;">🔑</div>
+        <div style="font-size: 2.4rem; margin-bottom: 0.8rem;">🔑</div>
         <h3>High-Speed REST API</h3>
-        <p>JSON payloads with predictable rate limits, bearer key authentication, and built-in response caching for enterprise reliability.</p>
+        <p>Predictable rate limits, cryptographically secure bearer key authentication, and built-in 24-hour response caching.</p>
       </div>
     </div>
   </section>
 
-  <!-- Code Showcase -->
-  <section id="docs" style="background: rgba(15, 23, 42, 0.4); padding: 4rem 0; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);">
+  <!-- Code Snippets Showcase -->
+  <section id="docs" style="background: rgba(8, 12, 24, 0.6); padding: 4.5rem 0; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);">
     <div class="container">
       <div class="grid grid-2 align-center">
         <div>
           <h2>Integrate In 3 Lines Of Code</h2>
-          <p style="margin-bottom: 1.5rem;">Use our developer API directly in Python, Node.js, cURL, or Go. Get instant domain enrichment for lead scoring, market research, or security monitoring.</p>
-          <a href="/dashboard.html" class="btn btn-primary">Open Interactive API Sandbox</a>
+          <p style="margin-bottom: 1.8rem; font-size: 1.05rem;">Query domain tech intelligence directly in Python, Node.js, cURL, or Go. Perfect for B2B lead scoring, SaaS market research, and automated security auditing.</p>
+          <a href="/dashboard.html" class="btn btn-primary">Open Developer Sandbox →</a>
         </div>
+        
         <div>
-          <pre class="code-block"><code>// cURL Request Example
-curl -X POST "http://localhost:3000/api/v1/analyze" \
+          <div class="code-tabs">
+            <button class="code-tab active" onclick="switchCodeTab('curl')">cURL</button>
+            <button class="code-tab" onclick="switchCodeTab('js')">Node.js</button>
+            <button class="code-tab" onclick="switchCodeTab('python')">Python</button>
+            <button class="code-tab" onclick="switchCodeTab('go')">Go</button>
+          </div>
+          
+          <pre id="code-snippet-box" class="code-block"><code>curl -X POST "https://stackradar.io/api/v1/analyze" \
   -H "Authorization: Bearer sr_live_demo_sandbox_8888" \
   -H "Content-Type: application/json" \
-  -d '{"domain": "github.com"}'
-
-// Sample JSON Response
-{
-  "success": true,
-  "data": {
-    "domain": "github.com",
-    "status": "online",
-    "tech_count": 5,
-    "tech_stack": [
-      { "name": "React", "category": "Frontend Framework" },
-      { "name": "Tailwind CSS", "category": "UI Framework" }
-    ],
-    "security_audit": { "grade": "A+", "score": 95 }
-  }
-}</code></pre>
+  -d '{"domain": "github.com"}'</code></pre>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Pricing Table -->
-  <section id="pricing" class="container" style="padding: 5rem 1.5rem;">
-    <h2 class="text-center">Simple, Transparent Pricing</h2>
-    <p class="text-center" style="margin-bottom: 3rem;">Start for free with zero credit card required. Upgrade as your API requests scale.</p>
+  <!-- Pricing Tiers -->
+  <section id="pricing" class="container" style="padding: 5.5rem 1.5rem;">
+    <h2 class="text-center">Predictable, Transparent Pricing</h2>
+    <p class="text-center" style="margin-bottom: 3.5rem;">Start for free with zero credit card. Scale seamlessly as your workflow grows.</p>
     
     <div class="grid grid-4">
       <div class="card pricing-card">
@@ -134,16 +137,16 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
       </div>
 
       <div class="card pricing-card featured">
-        <span class="popular-badge">MOST POPULAR</span>
+        <span class="popular-badge">POPULAR CHOICE</span>
         <div>
           <h3>Starter</h3>
           <p>For growing lead engines & bots</p>
           <div class="price">$29 <span>/ mo</span></div>
           <ul class="feature-list">
             <li>10,000 API calls / month</li>
-            <li>Sub-50ms cache responses</li>
+            <li>Sub-50ms response latency</li>
             <li>Custom header inspection</li>
-            <li>Priority API key SLA</li>
+            <li>Priority key SLA</li>
           </ul>
         </div>
         <button onclick="requestKey('starter')" class="btn btn-primary" style="width: 100%;">Subscribe Starter</button>
@@ -152,13 +155,13 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
       <div class="card pricing-card">
         <div>
           <h3>Pro</h3>
-          <p>For B2B agencies & SaaS products</p>
+          <p>For B2B agencies & SaaS engines</p>
           <div class="price">$99 <span>/ mo</span></div>
           <ul class="feature-list">
             <li>100,000 API calls / month</li>
-            <li>Real-time force refresh parameter</li>
+            <li>Force refresh parameter</li>
             <li>Batch domain lookups</li>
-            <li>Direct Slack support</li>
+            <li>Direct email support</li>
           </ul>
         </div>
         <button onclick="requestKey('pro')" class="btn btn-secondary" style="width: 100%;">Subscribe Pro</button>
@@ -167,13 +170,13 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
       <div class="card pricing-card">
         <div>
           <h3>Scale</h3>
-          <p>For enterprise enrichment pipelines</p>
+          <p>For enterprise pipelines</p>
           <div class="price">$249 <span>/ mo</span></div>
           <ul class="feature-list">
             <li>500,000 API calls / month</li>
-            <li>Dedicated API instance</li>
-            <li>Custom technology signatures</li>
-            <li>99.9% Uptime Guarantee SLA</li>
+            <li>Dedicated instance SLA</li>
+            <li>Custom tech signatures</li>
+            <li>99.9% Uptime SLA</li>
           </ul>
         </div>
         <button onclick="requestKey('scale')" class="btn btn-secondary" style="width: 100%;">Subscribe Scale</button>
@@ -182,7 +185,7 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
   </section>
 
   <!-- Footer -->
-  <footer class="footer" style="padding: 3rem 0; border-top: 1px solid var(--border-color); margin-top: 3rem;">
+  <footer class="footer" style="padding: 3.5rem 0; border-top: 1px solid var(--border-color); margin-top: 3rem;">
     <div class="container flex-between">
       <div class="logo">
         <span class="logo-icon">📡</span>

@@ -4,3 +4,4 @@ stackradar.db-shm
 stackradar.db-wal
 .vercel/
 *.log
+.vercel
