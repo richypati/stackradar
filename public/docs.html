@@ -155,6 +155,23 @@ echo $response;</pre>
       </div>
     </section>
 
+    <!-- CRM Webhooks Docs -->
+    <section class="card" style="margin-top: 2.5rem;">
+      <h2>Zapier, Make & HubSpot CRM Webhook Triggers</h2>
+      <p style="margin-bottom: 1.2rem;">Push real-time tech stack enrichment directly into your CRM or automation workflows:</p>
+
+      <div>
+        <label style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 0.4rem;">POST /api/v1/webhooks/trigger Request Payload</label>
+        <pre class="code-block" style="margin-top: 0;">curl -X POST https://hopeful-chandrasekhar.vercel.app/api/v1/webhooks/trigger \
+  -H "Authorization: Bearer sr_live_YOUR_KEY_HERE" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "webhook_url": "https://hooks.zapier.com/hooks/catch/12345/abcde",
+    "domain": "vercel.com"
+  }'</pre>
+      </div>
+    </section>
+
   </main>
 
   <script src="/app.js"></script>

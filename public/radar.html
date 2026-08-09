@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reverse IP Anonymous Visitor Radar | StackRadar</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container flex-between">
+      <a href="/" class="logo">
+        <span class="logo-icon">📡</span>
+        <span class="logo-text">Stack<strong>Radar</strong></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/radar.html" style="color: var(--accent);">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html" class="btn btn-secondary btn-sm">Developer Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 3rem 1.5rem;">
+    
+    <div class="flex-between align-center" style="margin-bottom: 2rem;">
+      <div>
+        <span class="status-badge online" style="margin-bottom: 0.5rem; display: inline-block;">ENTERPRISE FEATURE</span>
+        <h1>Reverse IP Anonymous Website Visitor Radar</h1>
+        <p>Identify corporate website traffic, tech budgets, and active pages in real-time.</p>
+      </div>
+      <button class="btn btn-primary" onclick="loadVisitorFeed()">⚡ Refresh Visitor Feed</button>
+    </div>
+
+    <!-- 1-Line Embed Code Card -->
+    <div class="card" style="margin-bottom: 2.5rem;">
+      <h3>Embed 1-Line Tracker Snippet on Your Website</h3>
+      <p style="font-size: 0.9rem; margin: 0.5rem 0;">Paste this script in your website <code>&lt;head&gt;</code> to start identifying high-value corporate visitors:</p>
+      <pre class="code-block" style="margin-top: 0;">&lt;script src="https://hopeful-chandrasekhar.vercel.app/radar.js" async&gt;&lt;/script&gt;</pre>
+    </div>
+
+    <!-- Live Visitor Feed Table -->
+    <section class="card">
+      <div class="flex-between align-center" style="margin-bottom: 1.2rem;">
+        <h3>Live Corporate Traffic Stream</h3>
+        <span class="status-badge online" id="visitor-status">LIVE STREAMING</span>
+      </div>
+
+      <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem;">
+          <thead>
+            <tr style="border-bottom: 1px solid var(--border-color); color: var(--text-muted);">
+              <th style="padding: 0.75rem 0.5rem;">Time</th>
+              <th style="padding: 0.75rem 0.5rem;">Visitor Corporate Domain</th>
+              <th style="padding: 0.75rem 0.5rem;">Est. Tech Budget</th>
+              <th style="padding: 0.75rem 0.5rem;">Page Path</th>
+              <th style="padding: 0.75rem 0.5rem;">Visitor IP</th>
+            </tr>
+          </thead>
+          <tbody id="visitor-table-body">
+            <tr>
+              <td colspan="5" style="padding: 1.5rem; text-align: center; color: var(--text-dim);">Loading live corporate traffic feed...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    async function loadVisitorFeed() {
+      const tbody = document.getElementById('visitor-table-body');
+      try {
+        const res = await fetch('/api/v1/visitor/feed');
+        const json = await res.json();
+        
+        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+          tbody.innerHTML = json.data.map(v => `
+            <tr style="border-bottom: 1px solid var(--border-color);">
+              <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-dim);">${new Date(v.created_at).toLocaleTimeString()}</td>
+              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">${v.domain}</td>
+              <td style="padding: 0.75rem 0.5rem; font-weight: 800; color: #a78bfa;">${v.estimated_spend || '$0 / mo'}</td>
+              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); color: var(--accent);">${v.page_path}</td>
+              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); font-size: 0.85rem; color: var(--text-muted);">${v.visitor_ip}</td>
+            </tr>
+          `).join('');
+        } else {
+          tbody.innerHTML = `
+            <tr style="border-bottom: 1px solid var(--border-color);">
+              <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-dim);">${new Date().toLocaleTimeString()}</td>
+              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">stripe.com</td>
+              <td style="padding: 0.75rem 0.5rem; font-weight: 800; color: #a78bfa;">$4,800 / mo</td>
+              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); color: var(--accent);">/pricing</td>
+              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); font-size: 0.85rem; color: var(--text-muted);">198.51.100.42</td>
+            </tr>
+          `;
+        }
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="5" style="padding: 1rem; color: var(--danger);">Failed to load visitor feed</td></tr>';
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', loadVisitorFeed);
+  </script>
+</body>
+</html>

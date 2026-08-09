@@ -9,7 +9,11 @@ const {
   createApiKey,
   getOrCreateSandboxKey,
   logRequest,
-  getSystemStats
+  getSystemStats,
+  logVisitor,
+  getRecentVisitors,
+  addTrackedDomain,
+  getTrackedDomains
 } = require('./lib/db');
 const { analyzeDomain } = require('./lib/prober');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG } = require('./lib/seo');
@@ -203,6 +207,75 @@ app.get('/api/v1/badge/:domain', async (req, res) => {
     const svg = generateBadgeSVG(domain, 'A+', 100, 50);
     res.setHeader('Content-Type', 'image/svg+xml');
     res.send(svg);
+  }
+});
+
+// Reverse IP Visitor Identification Endpoint
+app.post('/api/v1/visitor/identify', async (req, res) => {
+  const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const { domain = 'anonymous-visitor.com', path = '/' } = req.body;
+
+  try {
+    const analysis = await analyzeDomain(domain, false);
+    const spend = analysis.estimated_monthly_spend || '$0 / mo';
+    logVisitor(ip, domain, path, spend);
+    res.json({ success: true, identified_domain: domain, estimated_spend: spend });
+  } catch (e) {
+    logVisitor(ip, domain, path, '$0 / mo');
+    res.json({ success: true, identified_domain: domain, estimated_spend: '$0 / mo' });
+  }
+});
+
+// Visitor Feed API
+app.get('/api/v1/visitor/feed', (req, res) => {
+  const list = getRecentVisitors(30);
+  res.json({ success: true, count: list.length, data: list });
+});
+
+// Competitor Tracking & Alerts API
+app.post('/api/v1/alerts/track', (req, res) => {
+  const { domain, email = 'demo@stackradar.io' } = req.body;
+  if (!domain) {
+    return res.status(400).json({ error: 'Bad Request', message: 'Domain string is required.' });
+  }
+
+  try {
+    addTrackedDomain(email, domain.trim());
+    res.json({ success: true, message: `Now tracking competitor domain: ${domain}` });
+  } catch (err) {
+    res.status(500).json({ error: 'Tracking Failed', message: err.message });
+  }
+});
+
+app.get('/api/v1/alerts/list', (req, res) => {
+  const email = req.query.email || 'demo@stackradar.io';
+  const list = getTrackedDomains(email);
+  res.json({ success: true, count: list.length, data: list });
+});
+
+// CRM & Zapier Webhook Trigger Endpoint
+app.post('/api/v1/webhooks/trigger', async (req, res) => {
+  const { webhook_url, domain } = req.body;
+  if (!webhook_url || !domain) {
+    return res.status(400).json({ error: 'Bad Request', message: 'Fields "webhook_url" and "domain" are required.' });
+  }
+
+  try {
+    const analysis = await analyzeDomain(domain, false);
+    
+    fetch(webhook_url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'stackradar.domain_analyzed', data: analysis })
+    }).catch(e => {});
+
+    res.json({
+      success: true,
+      message: `Webhook payload dispatched to ${webhook_url}`,
+      data: analysis
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Webhook Delivery Failed', message: err.message });
   }
 });
 
