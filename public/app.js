@@ -136,21 +136,56 @@ function requestKey(tier = 'starter') {
 
 function openCheckoutModal(tier = 'starter') {
   const modal = document.getElementById('checkout-modal');
+  const formState = document.getElementById('modal-form-state');
+  const successState = document.getElementById('modal-success-state');
   const planInfo = PLAN_DETAILS[tier] || PLAN_DETAILS.starter;
-  
+
   if (!modal) return;
-  
+
+  if (formState) formState.style.display = 'block';
+  if (successState) successState.style.display = 'none';
+
   document.getElementById('modal-selected-tier').value = tier;
   document.getElementById('modal-tier-badge').textContent = `${tier.toUpperCase()} TIER`;
   document.getElementById('modal-plan-title').textContent = planInfo.title;
   document.getElementById('modal-plan-price').innerHTML = planInfo.price;
-  
+
   modal.style.display = 'flex';
 }
 
 function closeCheckoutModal() {
   const modal = document.getElementById('checkout-modal');
   if (modal) modal.style.display = 'none';
+}
+
+function showToast(message, type = 'success') {
+  const container = document.getElementById('toast-container') || document.body;
+  const toast = document.createElement('div');
+  toast.className = `toast-item ${type}`;
+  toast.innerHTML = `<span>${type === 'success' ? '⚡' : '⚠️'}</span> <span>${message}</span>`;
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transition = 'opacity 0.3s ease';
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
+}
+
+function copyModalKey(btn) {
+  const keyInput = document.getElementById('modal-key-output');
+  if (keyInput) {
+    keyInput.select();
+    navigator.clipboard.writeText(keyInput.value);
+    if (btn) {
+      btn.textContent = '✓ Copied!';
+      btn.style.color = 'var(--accent)';
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.style.color = '';
+      }, 2000);
+    }
+  }
 }
 
 function initModalCheckoutForm() {
@@ -184,14 +219,22 @@ function initModalCheckoutForm() {
 
       if (json.success) {
         const key = json.key_provisioned || (json.data && json.data.key);
-        closeCheckoutModal();
-        alert(`🎉 Checkout & Key Activation Successful!\n\nEmail: ${email}\nTier: ${tier.toUpperCase()}\nAPI Key: ${key}\n\nRedirecting to Developer Portal...`);
-        window.location.href = '/dashboard.html';
+        
+        // Render in-page success view inside modal
+        const formState = document.getElementById('modal-form-state');
+        const successState = document.getElementById('modal-success-state');
+        const keyOutput = document.getElementById('modal-key-output');
+        
+        if (formState) formState.style.display = 'none';
+        if (successState) successState.style.display = 'block';
+        if (keyOutput) keyOutput.value = key;
+        
+        showToast('Payment confirmed & API key activated!', 'success');
       } else {
-        alert(`Checkout error: ${json.message}`);
+        showToast(json.message || 'Checkout failed', 'error');
       }
     } catch (err) {
-      alert(`Checkout failed: ${err.message}`);
+      showToast(err.message || 'Checkout failed', 'error');
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = '🔒 Complete Secure Checkout';
