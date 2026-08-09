@@ -1,11 +1,12 @@
 {
   "name": "stackradar",
-  "version": "1.0.0",
-  "description": "Autonomous B2B Micro-Intelligence API & Dashboard SaaS",
+  "version": "3.0.0",
+  "description": "Autonomous B2B Micro-Intelligence API & Dashboard SaaS Suite",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
+    "test": "node test/app.test.js",
     "monitor": "node lib/monitor.js"
   },
   "keywords": [
