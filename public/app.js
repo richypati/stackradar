@@ -86,6 +86,11 @@ function initSandboxForm() {
   const form = document.getElementById('sandbox-form');
   if (!form) return;
 
+  const endpointDisplay = document.getElementById('sandbox-endpoint-display');
+  if (endpointDisplay) {
+    endpointDisplay.value = `POST ${window.location.origin}/api/v1/analyze`;
+  }
+
   const bodyInput = document.getElementById('sandbox-body');
   const responseOutput = document.getElementById('sandbox-response');
   const submitBtn = document.getElementById('sandbox-submit');
