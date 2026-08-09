@@ -60,6 +60,12 @@ function authenticateApiKey(req, res, next) {
   }
 
   req.apiKeyRecord = record;
+  
+  // Set standard RFC Rate Limit HTTP Headers
+  res.setHeader('X-RateLimit-Limit', record.monthly_quota);
+  res.setHeader('X-RateLimit-Remaining', Math.max(0, record.monthly_quota - (record.current_usage + 1)));
+  res.setHeader('X-RateLimit-Reset', record.reset_at);
+  
   next();
 }
 

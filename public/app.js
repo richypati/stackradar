@@ -176,7 +176,18 @@ function copyApiKey() {
   if (keyInput) {
     keyInput.select();
     navigator.clipboard.writeText(keyInput.value);
-    alert('API Key copied to clipboard!');
+    const copyBtn = document.querySelector("button[onclick='copyApiKey()']");
+    if (copyBtn) {
+      const origText = copyBtn.textContent;
+      copyBtn.textContent = '✓ Copied!';
+      copyBtn.style.borderColor = 'var(--accent)';
+      copyBtn.style.color = 'var(--accent)';
+      setTimeout(() => {
+        copyBtn.textContent = origText;
+        copyBtn.style.borderColor = '';
+        copyBtn.style.color = '';
+      }, 2000);
+    }
   }
 }
 
