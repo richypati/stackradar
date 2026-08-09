@@ -189,13 +189,64 @@ function copyModalKey(btn) {
   }
 }
 
-function initDashboardPage() {
+async function loadKeyQuotaStats(key) {
+  if (!key) return;
+  try {
+    const res = await fetch(`/api/v1/keys/verify?key=${encodeURIComponent(key)}`);
+    const json = await res.json();
+    if (json.success && json.data) {
+      const { current_usage, monthly_quota, tier } = json.data;
+      const quotaText = document.getElementById('quota-text');
+      const quotaBar = document.getElementById('quota-bar');
+      
+      if (quotaText) {
+        quotaText.textContent = `${current_usage.toLocaleString()} / ${monthly_quota.toLocaleString()} (${tier.toUpperCase()})`;
+      }
+      if (quotaBar) {
+        const pct = Math.min(100, Math.max(1, (current_usage / monthly_quota) * 100));
+        quotaBar.style.width = `${pct}%`;
+      }
+    }
+  } catch (err) {
+    // Ignore verification errors
+  }
+}
+
+async function initDashboardPage() {
   const keyDisplay = document.getElementById('dash-key-display');
   if (!keyDisplay) return;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const sessionId = urlParams.get('session_id');
+  const email = urlParams.get('email');
+  const tier = urlParams.get('tier') || 'starter';
+
+  if (sessionId && email) {
+    try {
+      const res = await fetch('/api/webhooks/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customer_email: email, plan_tier: tier })
+      });
+      const json = await res.json();
+      if (json.success && json.key_provisioned) {
+        const key = json.key_provisioned;
+        localStorage.setItem('stackradar_api_key', key);
+        keyDisplay.value = key;
+        showToast(`🎉 Payment Confirmed! ${tier.toUpperCase()} Key Activated: ${key}`, 'success');
+        window.history.replaceState({}, document.title, window.location.pathname);
+        loadKeyQuotaStats(key);
+        return;
+      }
+    } catch (err) {
+      console.error('[Dashboard Session Verify Error]', err);
+    }
+  }
 
   const savedKey = localStorage.getItem('stackradar_api_key');
   if (savedKey) {
     keyDisplay.value = savedKey;
+    loadKeyQuotaStats(savedKey);
   }
 }
 
