@@ -1,0 +1,210 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const path = require('path');
+const {
+  getApiKey,
+  incrementKeyUsage,
+  createApiKey,
+  getOrCreateSandboxKey,
+  logRequest,
+  getSystemStats
+} = require('./lib/db');
+const { analyzeDomain } = require('./lib/prober');
+const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML } = require('./lib/seo');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Security & Middleware
+app.use(helmet({
+  contentSecurityPolicy: false // Allow inline scripts for dashboard interactivity
+}));
+app.use(cors());
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Authentication & Quota Middleware for API
+function authenticateApiKey(req, res, next) {
+  let keyString = req.headers['x-api-key'] || req.query.key;
+
+  const authHeader = req.headers['authorization'];
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    keyString = authHeader.substring(7).trim();
+  }
+
+  // If no key provided, allow demo sandbox fallback for quick evaluation
+  if (!keyString) {
+    const sandboxKey = getOrCreateSandboxKey();
+    req.apiKeyRecord = sandboxKey;
+    return next();
+  }
+
+  const record = getApiKey(keyString);
+  if (!record) {
+    return res.status(401).json({
+      error: 'Unauthorized',
+      message: 'Invalid or revoked API key provided. Get a key at /dashboard.html'
+    });
+  }
+
+  if (record.current_usage >= record.monthly_quota) {
+    return res.status(429).json({
+      error: 'Quota Exceeded',
+      message: `Monthly limit of ${record.monthly_quota} requests reached for your ${record.tier} tier. Upgrade at /#pricing`,
+      usage: record.current_usage,
+      quota: record.monthly_quota,
+      reset_at: record.reset_at
+    });
+  }
+
+  req.apiKeyRecord = record;
+  next();
+}
+
+// ----------------------------------------------------
+// API ROUTES
+// ----------------------------------------------------
+
+// Core Analysis Endpoint
+app.post('/api/v1/analyze', authenticateApiKey, async (req, res) => {
+  const startTime = Date.now();
+  const { domain, force } = req.body;
+
+  if (!domain || typeof domain !== 'string') {
+    return res.status(400).json({ error: 'Bad Request', message: 'Field "domain" is required.' });
+  }
+
+  try {
+    const analysis = await analyzeDomain(domain, !!force);
+    const duration = Date.now() - startTime;
+
+    // Track usage
+    if (req.apiKeyRecord) {
+      incrementKeyUsage(req.apiKeyRecord.key);
+      logRequest(analysis.domain, req.apiKeyRecord.key, duration, 200);
+    }
+
+    res.json({
+      success: true,
+      meta: {
+        api_version: 'v1',
+        key_tier: req.apiKeyRecord ? req.apiKeyRecord.tier : 'sandbox',
+        remaining_quota: req.apiKeyRecord ? req.apiKeyRecord.monthly_quota - (req.apiKeyRecord.current_usage + 1) : 9999
+      },
+      data: analysis
+    });
+  } catch (err) {
+    logRequest(domain || 'unknown', req.apiKeyRecord ? req.apiKeyRecord.key : null, Date.now() - startTime, 500);
+    res.status(500).json({ error: 'Internal Error', message: err.message });
+  }
+});
+
+// Key Provisioning Endpoint
+app.post('/api/v1/keys/generate', (req, res) => {
+  const { email, tier = 'free' } = req.body;
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ error: 'Bad Request', message: 'Valid email address is required.' });
+  }
+
+  try {
+    const newKey = createApiKey(email, tier);
+    res.json({
+      success: true,
+      message: 'API Key provisioned successfully',
+      data: newKey
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Key Generation Failed', message: err.message });
+  }
+});
+
+// Key Verification & Status
+app.get('/api/v1/keys/verify', (req, res) => {
+  const keyString = req.query.key || req.headers['x-api-key'];
+  if (!keyString) {
+    return res.status(400).json({ error: 'Missing Key parameter' });
+  }
+  const record = getApiKey(keyString);
+  if (!record) {
+    return res.status(404).json({ error: 'Key not found' });
+  }
+  res.json({ success: true, data: record });
+});
+
+// System Analytics
+app.get('/api/v1/system/stats', (req, res) => {
+  res.json({ success: true, data: getSystemStats() });
+});
+
+const { generateKeyActivationEmail } = require('./lib/payments');
+
+// Automated Payment Webhook Handler (Stripe / LemonSqueezy)
+app.post('/api/webhooks/checkout', (req, res) => {
+  const { event_name, data, customer_email, meta, plan_tier } = req.body;
+  const email = (data && data.attributes && data.attributes.user_email) || customer_email || (meta && meta.customer_email) || 'customer@example.com';
+  const tier = plan_tier || (data && data.attributes && data.attributes.first_order_item && data.attributes.first_order_item.variant_name ? data.attributes.first_order_item.variant_name.toLowerCase() : 'starter');
+
+  console.log(`[Webhook] Payment notification received for ${email} (Tier: ${tier})`);
+  const keyData = createApiKey(email, tier);
+  const emailNotice = generateKeyActivationEmail(keyData.email, keyData.key, keyData.tier, keyData.quota);
+  console.log(emailNotice);
+
+  res.json({
+    success: true,
+    message: 'Webhook processed. API Key created and delivered.',
+    key_provisioned: keyData.key,
+    email: keyData.email,
+    tier: keyData.tier,
+    quota: keyData.quota
+  });
+});
+
+// ----------------------------------------------------
+// PROGRAMMATIC SEO & SSR REPORT ROUTES
+// ----------------------------------------------------
+
+app.get('/report/:domain', async (req, res) => {
+  const domain = req.params.domain;
+  try {
+    const analysis = await analyzeDomain(domain);
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const html = generateReportHTML(analysis, baseUrl);
+    res.send(html);
+  } catch (err) {
+    res.status(500).send(`<h1>Report Generation Error</h1><p>${err.message}</p>`);
+  }
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  res.header('Content-Type', 'application/xml');
+  res.send(generateSitemapXML(baseUrl));
+});
+
+app.get('/robots.txt', (req, res) => {
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  res.header('Content-Type', 'text/plain');
+  res.send(generateRobotsTXT(baseUrl));
+});
+
+app.get('/feed.xml', (req, res) => {
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  res.header('Content-Type', 'application/xml');
+  res.send(generateRSSXML(baseUrl));
+});
+
+// Start Server
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`=======================================================`);
+    console.log(`🚀 StackRadar Autonomous API Engine Live on Port ${PORT}`);
+    console.log(`📡 Landing Page: http://localhost:${PORT}`);
+    console.log(`📊 Developer Dashboard: http://localhost:${PORT}/dashboard.html`);
+    console.log(`⚡ API Sandbox Key: sr_live_demo_sandbox_8888`);
+    console.log(`=======================================================`);
+  });
+}
+
+module.exports = app;

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Developer Portal & API Playground | StackRadar</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container flex-between">
+      <a href="/" class="logo">
+        <span class="logo-icon">📡</span>
+        <span class="logo-text">Stack<strong>Radar</strong></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/#pricing">Pricing Tiers</a>
+        <a href="/" class="btn btn-secondary btn-sm">Back to Website</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 3rem 1.5rem;">
+    
+    <div class="flex-between align-center" style="margin-bottom: 2.5rem;">
+      <div>
+        <h1>Developer Portal & API Keys</h1>
+        <p>Manage your authentication credentials and test live REST API payloads.</p>
+      </div>
+      <button onclick="createNewKeyModal()" class="btn btn-primary">+ Generate New API Key</button>
+    </div>
+
+    <!-- Analytics Cards -->
+    <div class="grid grid-3" style="margin-bottom: 2.5rem;">
+      <div class="card">
+        <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Active API Key</span>
+        <div style="margin-top: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
+          <input type="text" id="dash-key-display" value="sr_live_demo_sandbox_8888" readonly style="background: #050810; border: 1px solid var(--border-color); color: var(--secondary); font-family: var(--font-mono); padding: 0.5rem 0.8rem; border-radius: 6px; width: 100%; font-size: 0.9rem;">
+          <button onclick="copyApiKey()" class="btn btn-secondary btn-sm">Copy</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Monthly API Quota Usage</span>
+        <div style="margin-top: 0.5rem;">
+          <div class="flex-between" style="font-size: 0.9rem; margin-bottom: 0.3rem;">
+            <span>Usage</span>
+            <strong id="quota-text">1,420 / 100,000 (Pro)</strong>
+          </div>
+          <div style="background: rgba(255,255,255,0.08); height: 8px; border-radius: 10px; overflow: hidden;">
+            <div id="quota-bar" style="width: 1.42%; background: linear-gradient(90deg, var(--primary), var(--secondary)); height: 100%; border-radius: 10px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Engine Performance</span>
+        <div style="margin-top: 0.5rem; display: flex; gap: 1.5rem; align-items: baseline;">
+          <div>
+            <div style="font-size: 1.6rem; font-weight: 800; color: var(--accent);" id="system-latency">38 ms</div>
+            <span style="font-size: 0.75rem; color: var(--text-dim);">Avg API Latency</span>
+          </div>
+          <div>
+            <div style="font-size: 1.6rem; font-weight: 800; color: #fff;" id="system-domains">150+</div>
+            <span style="font-size: 0.75rem; color: var(--text-dim);">Cached Domains</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive API Playground -->
+    <section class="card">
+      <div class="flex-between align-center" style="margin-bottom: 1.5rem;">
+        <div>
+          <h2>Interactive API Sandbox</h2>
+          <p>Send test domain payloads directly from your browser to inspect raw JSON output.</p>
+        </div>
+        <span class="status-badge online">Status: 200 OK</span>
+      </div>
+
+      <div class="grid grid-2">
+        <div>
+          <form id="sandbox-form">
+            <div style="margin-bottom: 1rem;">
+              <label style="display: block; font-size: 0.85rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.4rem;">Endpoint</label>
+              <input type="text" value="POST http://localhost:3000/api/v1/analyze" readonly style="width: 100%; background: #050810; border: 1px solid var(--border-color); color: #fff; padding: 0.7rem; border-radius: 6px; font-family: var(--font-mono); font-size: 0.9rem;">
+            </div>
+
+            <div style="margin-bottom: 1rem;">
+              <label style="display: block; font-size: 0.85rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.4rem;">JSON Body Request</label>
+              <textarea id="sandbox-body" rows="5" style="width: 100%; background: #050810; border: 1px solid var(--border-color); color: var(--secondary); padding: 0.8rem; border-radius: 6px; font-family: var(--font-mono); font-size: 0.9rem;">{
+  "domain": "vercel.com",
+  "force": false
+}</textarea>
+            </div>
+
+            <button type="submit" id="sandbox-submit" class="btn btn-primary" style="width: 100%;">
+              <span>Send Test API Request</span>
+            </button>
+          </form>
+        </div>
+
+        <div>
+          <label style="display: block; font-size: 0.85rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.4rem;">Response JSON Payload</label>
+          <pre id="sandbox-response" class="code-block" style="height: 230px; margin-top: 0;">// Click "Send Test API Request" to view live response payload...</pre>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

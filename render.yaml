@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: stackradar-api
+    env: node
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+    disk:
+      name: stackradar-db
+      mountPath: /var/data
+      sizeGB: 1
