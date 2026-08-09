@@ -76,6 +76,7 @@ github.com</textarea>
             <tr style="border-bottom: 1px solid var(--border-color); color: var(--text-muted);">
               <th style="padding: 0.75rem 0.5rem;">Domain</th>
               <th style="padding: 0.75rem 0.5rem;">Status</th>
+              <th style="padding: 0.75rem 0.5rem;">Est. Tech Spend</th>
               <th style="padding: 0.75rem 0.5rem;">Grade</th>
               <th style="padding: 0.75rem 0.5rem;">Latency</th>
               <th style="padding: 0.75rem 0.5rem;">Server</th>
@@ -153,10 +154,12 @@ github.com</textarea>
                 const grade = item.security_audit ? item.security_audit.grade : 'N/A';
                 const latency = item.response_time_ms ? `${item.response_time_ms}ms` : 'N/A';
                 const server = item.server_header || 'Hidden';
+                const spend = item.estimated_monthly_spend || '$0 / mo';
 
                 tr.innerHTML = `
                   <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">${item.domain}</td>
                   <td style="padding: 0.75rem 0.5rem;"><span class="status-badge ${item.status || 'online'}">${(item.status || 'online').toUpperCase()}</span></td>
+                  <td style="padding: 0.75rem 0.5rem; font-weight: 800; color: #a78bfa;">${spend}</td>
                   <td style="padding: 0.75rem 0.5rem; color: var(--accent); font-weight: 800;">${grade}</td>
                   <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono);">${latency}</td>
                   <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-muted);">${server}</td>
@@ -183,12 +186,14 @@ github.com</textarea>
     function downloadBatchCSV() {
       if (!currentBatchResults || currentBatchResults.length === 0) return;
 
-      const headers = ['Domain', 'Status', 'HTTP Status', 'Response Time (ms)', 'Security Grade', 'Security Score', 'Server Header', 'Tech Count', 'Technologies'];
+      const headers = ['Domain', 'Status', 'Est. Monthly Spend ($/mo)', 'Budget Tier', 'HTTP Status', 'Response Time (ms)', 'Security Grade', 'Security Score', 'Server Header', 'Tech Count', 'Technologies'];
       const rows = currentBatchResults.map(item => {
         const techs = item.tech_stack ? item.tech_stack.map(t => `${t.name} (${t.category})`).join(' | ') : '';
         return [
           `"${item.domain}"`,
           `"${item.status || 'online'}"`,
+          `"${item.estimated_monthly_spend || '$0 / mo'}"`,
+          `"${item.budget_tier || 'Bootstrap'}"`,
           `"${item.http_status || 200}"`,
           `"${item.response_time_ms || 0}"`,
           `"${item.security_audit ? item.security_audit.grade : 'N/A'}"`,

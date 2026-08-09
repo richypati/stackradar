@@ -55,6 +55,9 @@ function renderScanResults(data, container) {
     ? data.tech_stack.map(t => `<span class="tech-tag"><span class="tech-icon">⚡</span> ${t.name} <small>(${t.category})</small></span>`).join('')
     : '<div style="color: var(--text-dim);">No public client-side framework detected or headers hidden.</div>';
 
+  const spendText = data.estimated_monthly_spend || '$0 / mo';
+  const spendTier = data.budget_tier || 'Bootstrap (<$800/mo)';
+
   container.innerHTML = `
     <div class="flex-between align-center" style="margin-bottom: 1.2rem;">
       <div>
@@ -62,9 +65,15 @@ function renderScanResults(data, container) {
         <h2 style="display: inline-block; margin-left: 0.6rem; vertical-align: middle;">${data.domain}</h2>
         <p style="margin-top: 0.3rem;">Response Latency: <strong>${data.response_time_ms}ms</strong> • Server: <code>${data.server_header}</code></p>
       </div>
-      <div class="grade-box grade-${data.security_audit.grade.toLowerCase().replace('+', '-plus')}">
-        <div class="grade-letter">${data.security_audit.grade}</div>
-        <div class="grade-label">Security (${data.security_audit.score}/100)</div>
+      <div style="display: flex; gap: 1rem; align-items: center;">
+        <div style="background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.3); padding: 0.6rem 1rem; border-radius: 8px; text-align: right;">
+          <div style="font-size: 1.2rem; font-weight: 800; color: #a78bfa;">${spendText}</div>
+          <div style="font-size: 0.75rem; color: var(--text-dim);">${spendTier}</div>
+        </div>
+        <div class="grade-box grade-${data.security_audit.grade.toLowerCase().replace('+', '-plus')}">
+          <div class="grade-letter">${data.security_audit.grade}</div>
+          <div class="grade-label">Security (${data.security_audit.score}/100)</div>
+        </div>
       </div>
     </div>
 
