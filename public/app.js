@@ -4,6 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initHeroScanner();
   initSandboxForm();
   initModalCheckoutForm();
+  initDashboardPage();
   loadSystemStats();
 });
 
@@ -188,6 +189,16 @@ function copyModalKey(btn) {
   }
 }
 
+function initDashboardPage() {
+  const keyDisplay = document.getElementById('dash-key-display');
+  if (!keyDisplay) return;
+
+  const savedKey = localStorage.getItem('stackradar_api_key');
+  if (savedKey) {
+    keyDisplay.value = savedKey;
+  }
+}
+
 function initModalCheckoutForm() {
   const modalForm = document.getElementById('modal-checkout-form');
   if (!modalForm) return;
@@ -219,6 +230,9 @@ function initModalCheckoutForm() {
 
       if (json.success) {
         const key = json.key_provisioned || (json.data && json.data.key);
+        if (key) {
+          localStorage.setItem('stackradar_api_key', key);
+        }
         
         // Render in-page success view inside modal
         const formState = document.getElementById('modal-form-state');
