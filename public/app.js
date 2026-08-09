@@ -124,19 +124,40 @@ function initSandboxForm() {
 
 // 3. API Key Generation Request Prompt
 async function requestKey(tier = 'free') {
-  const email = prompt(`Provision ${tier.toUpperCase()} Tier API Key.\n\nEnter your email address:`);
+  if (tier !== 'free') {
+    const email = prompt(`Subscribe to ${tier.toUpperCase()} Tier.\n\nEnter your email address to link your Stripe subscription & API Key:`);
+    if (!email || !email.includes('@')) return;
+
+    try {
+      const res = await fetch('/api/webhooks/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customer_email: email, plan_tier: tier })
+      });
+      const json = await res.json();
+      if (json.success) {
+        alert(`🎉 Stripe Payment Received & Key Activated!\n\nEmail: ${json.email}\nTier: ${json.tier.toUpperCase()}\nKey: ${json.key_provisioned}\nQuota: ${json.quota.toLocaleString()} requests/month\n\nDirecting to Developer Dashboard...`);
+        window.location.href = '/dashboard.html';
+      }
+    } catch (err) {
+      alert(`Payment processing failed: ${err.message}`);
+    }
+    return;
+  }
+
+  const email = prompt(`Provision FREE Tier API Key.\n\nEnter your email address:`);
   if (!email || !email.includes('@')) return;
 
   try {
     const res = await fetch('/api/v1/keys/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, tier })
+      body: JSON.stringify({ email, tier: 'free' })
     });
     const json = await res.json();
 
     if (json.success) {
-      alert(`🎉 API Key Created Successfully!\n\nKey: ${json.data.key}\nTier: ${json.data.tier.toUpperCase()}\nMonthly Quota: ${json.data.quota.toLocaleString()} requests\n\nYour key is active immediately.`);
+      alert(`🎉 Free API Key Created!\n\nKey: ${json.data.key}\nMonthly Quota: 250 requests\n\nDirecting to Developer Dashboard...`);
       window.location.href = '/dashboard.html';
     } else {
       alert(`Error: ${json.message}`);
