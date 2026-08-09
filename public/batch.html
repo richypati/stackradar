@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Batch Domain Enricher & Mass CSV Exporter | StackRadar</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container flex-between">
+      <a href="/" class="logo">
+        <span class="logo-icon">📡</span>
+        <span class="logo-text">Stack<strong>Radar</strong></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/batch.html" style="color: var(--accent);">Batch CSV Export</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html" class="btn btn-secondary btn-sm">Developer Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 3rem 1.5rem;">
+    
+    <div class="flex-between align-center" style="margin-bottom: 2rem;">
+      <div>
+        <span class="status-badge online" style="margin-bottom: 0.5rem; display: inline-block;">PRO TOOL</span>
+        <h1>Mass Batch Domain Enricher & CSV Exporter</h1>
+        <p>Paste up to 50 domains to inspect tech stack fingerprints, security grades, and export formatted CSV lead lists.</p>
+      </div>
+      <button id="download-csv-btn" class="btn btn-primary" style="display: none;" onclick="downloadBatchCSV()">
+        📥 Download CSV Export
+      </button>
+    </div>
+
+    <!-- Batch Form Card -->
+    <div class="card" style="margin-bottom: 2.5rem;">
+      <form id="batch-form">
+        <div style="margin-bottom: 1.2rem;">
+          <label style="display: block; font-size: 0.85rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.4rem;">
+            Domains List (One domain per line, up to 50)
+          </label>
+          <textarea id="batch-domains-input" rows="8" placeholder="stripe.com&#10;vercel.com&#10;openai.com&#10;shopify.com&#10;github.com" required style="width: 100%; background: #050810; border: 1px solid var(--border-color); color: #fff; padding: 1rem; border-radius: 8px; font-family: var(--font-mono); font-size: 0.95rem; outline: none;">stripe.com
+vercel.com
+openai.com
+shopify.com
+github.com</textarea>
+        </div>
+
+        <div class="flex-between align-center">
+          <span style="font-size: 0.85rem; color: var(--text-dim);" id="batch-count-notice">5 domains queued</span>
+          <button type="submit" id="batch-submit-btn" class="btn btn-primary">
+            ⚡ Run Batch Inspection & Export
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Batch Results Table -->
+    <section id="batch-results-container" class="card" style="display: none;">
+      <div class="flex-between align-center" style="margin-bottom: 1.2rem;">
+        <h3>Enriched Results (<span id="batch-done-count">0</span> / <span id="batch-total-count">0</span>)</h3>
+        <span class="status-badge online" id="batch-status-badge">READY</span>
+      </div>
+
+      <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem;">
+          <thead>
+            <tr style="border-bottom: 1px solid var(--border-color); color: var(--text-muted);">
+              <th style="padding: 0.75rem 0.5rem;">Domain</th>
+              <th style="padding: 0.75rem 0.5rem;">Status</th>
+              <th style="padding: 0.75rem 0.5rem;">Grade</th>
+              <th style="padding: 0.75rem 0.5rem;">Latency</th>
+              <th style="padding: 0.75rem 0.5rem;">Server</th>
+              <th style="padding: 0.75rem 0.5rem;">Tech Stack Fingerprints</th>
+            </tr>
+          </thead>
+          <tbody id="batch-table-body">
+            <!-- Dynamic rows -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    let currentBatchResults = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.getElementById('batch-form');
+      const input = document.getElementById('batch-domains-input');
+      const countNotice = document.getElementById('batch-count-notice');
+
+      if (input) {
+        input.addEventListener('input', () => {
+          const lines = input.value.split('\n').filter(l => l.trim().length > 0);
+          countNotice.textContent = `${lines.length} domain${lines.length === 1 ? '' : 's'} queued (max 50)`;
+        });
+      }
+
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const domains = input.value.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+          if (domains.length === 0) return;
+
+          const submitBtn = document.getElementById('batch-submit-btn');
+          const downloadBtn = document.getElementById('download-csv-btn');
+          const container = document.getElementById('batch-results-container');
+          const tbody = document.getElementById('batch-table-body');
+          const doneCount = document.getElementById('batch-done-count');
+          const totalCount = document.getElementById('batch-total-count');
+
+          submitBtn.disabled = true;
+          submitBtn.textContent = '⚡ Inspecting Batch...';
+          downloadBtn.style.display = 'none';
+          container.style.display = 'block';
+          tbody.innerHTML = '';
+          doneCount.textContent = '0';
+          totalCount.textContent = domains.length;
+          currentBatchResults = [];
+
+          try {
+            const apiKey = localStorage.getItem('stackradar_api_key') || 'sr_live_demo_sandbox_8888';
+            const res = await fetch('/api/v1/batch/analyze', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${apiKey}`
+              },
+              body: JSON.stringify({ domains })
+            });
+            const json = await res.json();
+
+            if (json.success && Array.isArray(json.data)) {
+              currentBatchResults = json.data;
+              doneCount.textContent = currentBatchResults.length;
+
+              currentBatchResults.forEach(item => {
+                const tr = document.createElement('tr');
+                tr.style.borderBottom = '1px solid var(--border-color)';
+                
+                const techs = item.tech_stack ? item.tech_stack.map(t => t.name).join(', ') : 'None';
+                const grade = item.security_audit ? item.security_audit.grade : 'N/A';
+                const latency = item.response_time_ms ? `${item.response_time_ms}ms` : 'N/A';
+                const server = item.server_header || 'Hidden';
+
+                tr.innerHTML = `
+                  <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">${item.domain}</td>
+                  <td style="padding: 0.75rem 0.5rem;"><span class="status-badge ${item.status || 'online'}">${(item.status || 'online').toUpperCase()}</span></td>
+                  <td style="padding: 0.75rem 0.5rem; color: var(--accent); font-weight: 800;">${grade}</td>
+                  <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono);">${latency}</td>
+                  <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-muted);">${server}</td>
+                  <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem;">${techs}</td>
+                `;
+                tbody.appendChild(tr);
+              });
+
+              downloadBtn.style.display = 'inline-block';
+              if (window.showToast) showToast('Batch analysis completed! CSV export ready.', 'success');
+            } else {
+              if (window.showToast) showToast(json.message || 'Batch request failed', 'error');
+            }
+          } catch (err) {
+            if (window.showToast) showToast(`Batch error: ${err.message}`, 'error');
+          } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '⚡ Run Batch Inspection & Export';
+          }
+        });
+      }
+    });
+
+    function downloadBatchCSV() {
+      if (!currentBatchResults || currentBatchResults.length === 0) return;
+
+      const headers = ['Domain', 'Status', 'HTTP Status', 'Response Time (ms)', 'Security Grade', 'Security Score', 'Server Header', 'Tech Count', 'Technologies'];
+      const rows = currentBatchResults.map(item => {
+        const techs = item.tech_stack ? item.tech_stack.map(t => `${t.name} (${t.category})`).join(' | ') : '';
+        return [
+          `"${item.domain}"`,
+          `"${item.status || 'online'}"`,
+          `"${item.http_status || 200}"`,
+          `"${item.response_time_ms || 0}"`,
+          `"${item.security_audit ? item.security_audit.grade : 'N/A'}"`,
+          `"${item.security_audit ? item.security_audit.score : 0}"`,
+          `"${(item.server_header || 'Hidden').replace(/"/g, '""')}"`,
+          `"${item.tech_count || 0}"`,
+          `"${techs.replace(/"/g, '""')}"`
+        ];
+      });
+
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `stackradar_batch_export_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  </script>
+</body>
+</html>

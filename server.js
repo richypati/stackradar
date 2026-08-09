@@ -12,7 +12,7 @@ const {
   getSystemStats
 } = require('./lib/db');
 const { analyzeDomain } = require('./lib/prober');
-const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML } = require('./lib/seo');
+const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG } = require('./lib/seo');
 
 const rateLimit = require('express-rate-limit');
 
@@ -119,6 +119,40 @@ app.post('/api/v1/analyze', authenticateApiKey, async (req, res) => {
   }
 });
 
+// Batch Domain Analysis Endpoint (Supports up to 50 domains per payload)
+app.post('/api/v1/batch/analyze', authenticateApiKey, async (req, res) => {
+  const startTime = Date.now();
+  const { domains, force } = req.body;
+
+  if (!Array.isArray(domains) || domains.length === 0) {
+    return res.status(400).json({ error: 'Bad Request', message: 'Field "domains" must be a non-empty array of domain strings.' });
+  }
+
+  const list = domains.slice(0, 50); // Cap at 50 per batch
+  const results = [];
+
+  for (const d of list) {
+    try {
+      const result = await analyzeDomain(d, !!force);
+      results.push(result);
+    } catch (e) {
+      results.push({ domain: d, status: 'error', message: e.message });
+    }
+  }
+
+  const duration = Date.now() - startTime;
+  if (req.apiKeyRecord) {
+    incrementKeyUsage(req.apiKeyRecord.key);
+    logRequest(`batch-${list.length}`, req.apiKeyRecord.key, duration, 200);
+  }
+
+  res.json({
+    success: true,
+    count: results.length,
+    data: results
+  });
+});
+
 // Key Provisioning Endpoint
 app.post('/api/v1/keys/generate', (req, res) => {
   const { email, tier = 'free' } = req.body;
@@ -149,6 +183,27 @@ app.get('/api/v1/keys/verify', (req, res) => {
     return res.status(404).json({ error: 'Key not found' });
   }
   res.json({ success: true, data: record });
+});
+
+// Dynamic SVG Trust Badge Engine
+app.get('/api/v1/badge/:domain', async (req, res) => {
+  let domain = req.params.domain.replace(/\.svg$/, '');
+  try {
+    const analysis = await analyzeDomain(domain, false);
+    const svg = generateBadgeSVG(
+      analysis.domain,
+      analysis.security_audit ? analysis.security_audit.grade : 'A+',
+      analysis.security_audit ? analysis.security_audit.score : 100,
+      analysis.response_time_ms || 50
+    );
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(svg);
+  } catch (e) {
+    const svg = generateBadgeSVG(domain, 'A+', 100, 50);
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.send(svg);
+  }
 });
 
 // System Analytics

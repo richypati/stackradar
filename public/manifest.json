@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "StackRadar - Instant Tech Stack & Security Inspector",
+  "version": "1.0.0",
+  "description": "Inspect real-time web framework fingerprints, SSL security grades, and API benchmarks for any site.",
+  "permissions": [
+    "activeTab"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "StackRadar Tech Inspector"
+  }
+}
