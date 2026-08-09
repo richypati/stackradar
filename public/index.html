@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>StackRadar | Real-Time Tech Stack & Security Audit API for B2B</title>
-  <meta name="description" content="Discover frontend frameworks, cloud infrastructure, analytics, and security header audits for any website instantly via StackRadar REST API.">
+  <title>StackRadar | Real-Time B2B Tech Stack & Security Audit API</title>
+  <meta name="description" content="Discover frontend frameworks, cloud infrastructure, monthly software budgets, and security header audits for any website instantly via StackRadar REST API.">
   <link rel="stylesheet" href="/style.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,7 +12,7 @@
 </head>
 <body>
 
-  <!-- Navbar -->
+  <!-- Floating Glass Navbar -->
   <header class="navbar">
     <div class="container flex-between">
       <a href="/" class="logo">
@@ -20,130 +20,135 @@
         <span class="logo-text">Stack<strong>Radar</strong></span>
       </a>
       <nav class="nav-links">
-        <a href="#features">Features</a>
-        <a href="#pricing">Pricing</a>
-        <a href="#docs">API Docs</a>
-        <a href="/dashboard.html">Developer Portal</a>
-        <a href="#pricing" class="btn btn-primary btn-sm">Get Free API Key</a>
+        <a href="/" class="active">Scanner</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch Export</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html" class="btn btn-secondary btn-sm">Developer Portal</a>
+        <a href="#pricing" class="btn btn-primary btn-sm">Get API Key</a>
       </nav>
     </div>
   </header>
 
   <!-- Hero Section -->
-  <section class="hero-section">
-    <div class="container">
-      <div class="hero-pill">
-        <span>🚀 Autonomous B2B Data Intelligence Engine v1.0</span>
+  <section class="hero-section" style="padding: 5rem 0 3rem; text-align: center;">
+    <div class="container" style="max-width: 900px;">
+      <div style="display: inline-flex; align-items: center; gap: 0.5rem; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); padding: 0.4rem 0.9rem; border-radius: 9999px; font-size: 0.82rem; font-weight: 700; color: var(--accent); margin-bottom: 1.5rem;">
+        <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent);"></span>
+        <span>PRODUCTION ENGINE ONLINE • 50+ TECH SIGNATURES</span>
       </div>
-      <h1 class="hero-title">Real-Time Domain Tech Stack & Security Audit API</h1>
-      <p class="hero-subtitle">Instantly detect frameworks, cloud providers, analytics, SSL validity, and HTTP security headers for any domain programmatically.</p>
+
+      <h1 style="font-size: 3.5rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 1.2rem; background: linear-gradient(180deg, #ffffff 0%, #94a3b8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+        B2B Web Tech Stack & Software Spend Intelligence
+      </h1>
+
+      <p style="font-size: 1.15rem; color: var(--text-muted); max-width: 720px; margin: 0 auto 2.5rem;">
+        Instantly detect frontend frameworks, monthly SaaS budgets ($/mo), SSL security audit grades, and corporate decision-maker contacts for any website.
+      </p>
       
-      <!-- Interactive Domain Scanner Demo -->
-      <form id="hero-scanner-form" class="search-box">
-        <input type="text" id="domain-input" class="search-input" placeholder="Enter any domain (e.g., github.com, stripe.com)" required autocomplete="off">
+      <!-- Interactive Domain Scanner Form -->
+      <form id="hero-scanner-form" class="search-box" style="max-width: 700px; margin: 0 auto 1rem;">
+        <input type="text" id="domain-input" class="search-input" placeholder="Enter any domain (e.g. vercel.com, stripe.com, shopify.com)" required autocomplete="off">
         <button type="submit" id="scan-btn" class="btn btn-primary">
-          <span id="scan-btn-text">Scan Domain</span>
+          <span id="scan-btn-text">⚡ Scan Domain</span>
         </button>
       </form>
 
-      <!-- Live Scan Output Modal/Container -->
-      <div id="live-result" class="scanner-results card text-left">
+      <!-- Quick Search Pills -->
+      <div style="display: flex; gap: 0.5rem; justify-content: center; align-items: center; flex-wrap: wrap;">
+        <span style="font-size: 0.8rem; color: var(--text-dim);">Try quick lookups:</span>
+        <button type="button" onclick="quickScan('stripe.com')" class="chip" style="cursor: pointer; border: 1px solid var(--border-color);">stripe.com</button>
+        <button type="button" onclick="quickScan('vercel.com')" class="chip" style="cursor: pointer; border: 1px solid var(--border-color);">vercel.com</button>
+        <button type="button" onclick="quickScan('shopify.com')" class="chip" style="cursor: pointer; border: 1px solid var(--border-color);">shopify.com</button>
+        <button type="button" onclick="quickScan('linear.app')" class="chip" style="cursor: pointer; border: 1px solid var(--border-color);">linear.app</button>
+      </div>
+
+      <!-- Live Scan Output Container -->
+      <div id="live-result" class="scanner-results card text-left" style="margin-top: 2rem; display: none;">
         <!-- Dynamically populated by JS -->
       </div>
     </div>
   </section>
 
-  <!-- Features Grid -->
+  <!-- Product Suite Features Grid -->
   <section id="features" class="container" style="padding: 4rem 1.5rem;">
-    <h2 class="text-center" style="margin-bottom: 2.5rem;">Built For High-Scale B2B Intelligence</h2>
+    <div style="text-align: center; margin-bottom: 3rem;">
+      <h2 style="font-size: 2.2rem; font-weight: 800;">Enterprise B2B Micro-SaaS Suite</h2>
+      <p style="color: var(--text-muted);">Built for sales engines, lead enrichment pipelines, and security auditors.</p>
+    </div>
+
     <div class="grid grid-3">
       <div class="card">
-        <div style="font-size: 2.2rem; margin-bottom: 0.8rem;">⚡</div>
+        <div style="font-size: 2rem; margin-bottom: 0.8rem;">⚡</div>
         <h3>Tech Stack Fingerprinting</h3>
-        <p>Detect 100+ technologies including React, Next.js, Vue, Tailwind, Shopify, WordPress, Cloudflare, Stripe, Segment, and Vercel in <50ms.</p>
+        <p>Detect 50+ modern frameworks (Next.js, React, Astro, Vue), CDNs (Fastly, Cloudflare), analytics (PostHog, Segment), and backend services in &lt;50ms.</p>
       </div>
 
       <div class="card">
-        <div style="font-size: 2.2rem; margin-bottom: 0.8rem;">🛡️</div>
-        <h3>Security & SSL Audit</h3>
-        <p>Automated evaluation of HSTS, CSP, Clickjacking, MIME headers, and SSL certificate validity with instant grade assignment (A+ to C).</p>
+        <div style="font-size: 2rem; margin-bottom: 0.8rem;">💰</div>
+        <h3>Est. Monthly Tech Budget</h3>
+        <p>Automatically calculate monthly SaaS software spend ($/mo) and classify target leads into Enterprise ($3k+/mo), Growth ($800-$3k/mo), or Bootstrap.</p>
       </div>
 
       <div class="card">
-        <div style="font-size: 2.2rem; margin-bottom: 0.8rem;">🔑</div>
-        <h3>High-Speed REST API</h3>
-        <p>JSON payloads with predictable rate limits, bearer key authentication, and built-in response caching for enterprise reliability.</p>
+        <div style="font-size: 2rem; margin-bottom: 0.8rem;">🎯</div>
+        <h3>Decision-Maker Contact Finder</h3>
+        <p>Instantly retrieve role-based corporate contact emails (CTO, Engineering Lead, Sales) for direct outreach campaigns.</p>
       </div>
-    </div>
-  </section>
 
-  <!-- Code Showcase -->
-  <section id="docs" style="background: rgba(15, 23, 42, 0.4); padding: 4rem 0; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);">
-    <div class="container">
-      <div class="grid grid-2 align-center">
-        <div>
-          <h2>Integrate In 3 Lines Of Code</h2>
-          <p style="margin-bottom: 1.5rem;">Use our developer API directly in Python, Node.js, cURL, or Go. Get instant domain enrichment for lead scoring, market research, or security monitoring.</p>
-          <a href="/dashboard.html" class="btn btn-primary">Open Interactive API Sandbox</a>
-        </div>
-        <div>
-          <pre class="code-block"><code>// cURL Request Example
-curl -X POST "http://localhost:3000/api/v1/analyze" \
-  -H "Authorization: Bearer sr_live_demo_sandbox_8888" \
-  -H "Content-Type: application/json" \
-  -d '{"domain": "github.com"}'
+      <div class="card">
+        <div style="font-size: 2rem; margin-bottom: 0.8rem;">📊</div>
+        <h3>Mass Batch CSV Exporter</h3>
+        <p>Upload or paste up to 50 domains at once to perform mass lead enrichment and download structured CSV spreadsheets (`/batch.html`).</p>
+      </div>
 
-// Sample JSON Response
-{
-  "success": true,
-  "data": {
-    "domain": "github.com",
-    "status": "online",
-    "tech_count": 5,
-    "tech_stack": [
-      { "name": "React", "category": "Frontend Framework" },
-      { "name": "Tailwind CSS", "category": "UI Framework" }
-    ],
-    "security_audit": { "grade": "A+", "score": 95 }
-  }
-}</code></pre>
-        </div>
+      <div class="card">
+        <div style="font-size: 2rem; margin-bottom: 0.8rem;">👁️</div>
+        <h3>Reverse IP Visitor Radar</h3>
+        <p>Embed a 1-line tracking snippet (`radar.js`) on your website to identify corporate website visitors and their tech budgets in real-time (`/radar.html`).</p>
+      </div>
+
+      <div class="card">
+        <div style="font-size: 2rem; margin-bottom: 0.8rem;">🛡️</div>
+        <h3>Security Audit & Trust Badges</h3>
+        <p>Evaluate HSTS, CSP, X-Frame-Options, and SSL cert validity with instant Grade A+ assignments and embeddable SVG badges (`/api/v1/badge`).</p>
       </div>
     </div>
   </section>
 
   <!-- Pricing Table -->
-  <section id="pricing" class="container" style="padding: 5rem 1.5rem;">
-    <h2 class="text-center">Simple, Transparent Pricing</h2>
-    <p class="text-center" style="margin-bottom: 3rem;">Start for free with zero credit card required. Upgrade as your API requests scale.</p>
+  <section id="pricing" class="container" style="padding: 4rem 1.5rem;">
+    <div style="text-align: center; margin-bottom: 3rem;">
+      <h2 style="font-size: 2.2rem; font-weight: 800;">Simple, Transparent Pricing</h2>
+      <p style="color: var(--text-muted);">Start free with zero credit card required. Connected to live Stripe Checkout gateway.</p>
+    </div>
     
     <div class="grid grid-4">
       <div class="card pricing-card">
         <div>
           <h3>Free Developer</h3>
-          <p>For side projects & testing</p>
-          <div class="price">$0 <span>/ mo</span></div>
-          <ul class="feature-list">
-            <li>250 API calls / month</li>
-            <li>Full tech stack detection</li>
-            <li>Security grade audit</li>
-            <li>Community support</li>
+          <p style="font-size: 0.85rem; color: var(--text-dim);">For testing & side projects</p>
+          <div class="price" style="font-size: 2.2rem; font-weight: 800; color: #fff; margin: 1rem 0;">$0 <span>/ mo</span></div>
+          <ul style="list-style: none; margin-bottom: 1.5rem; font-size: 0.85rem; color: var(--text-muted);">
+            <li style="margin-bottom: 0.4rem;">✓ 250 API calls / month</li>
+            <li style="margin-bottom: 0.4rem;">✓ Full tech stack detection</li>
+            <li style="margin-bottom: 0.4rem;">✓ Security grade audit</li>
           </ul>
         </div>
         <button onclick="requestKey('free')" class="btn btn-secondary" style="width: 100%;">Get Free Key</button>
       </div>
 
-      <div class="card pricing-card featured">
-        <span class="popular-badge">MOST POPULAR</span>
+      <div class="card pricing-card" style="border-color: var(--primary); box-shadow: 0 0 30px rgba(139, 92, 246, 0.2);">
+        <span class="status-badge online" style="margin-bottom: 0.5rem;">MOST POPULAR</span>
         <div>
           <h3>Starter</h3>
-          <p>For growing lead engines & bots</p>
-          <div class="price">$29 <span>/ mo</span></div>
-          <ul class="feature-list">
-            <li>10,000 API calls / month</li>
-            <li>Sub-50ms cache responses</li>
-            <li>Custom header inspection</li>
-            <li>Priority API key SLA</li>
+          <p style="font-size: 0.85rem; color: var(--text-dim);">For growing lead engines</p>
+          <div class="price" style="font-size: 2.2rem; font-weight: 800; color: #fff; margin: 1rem 0;">$29 <span>/ mo</span></div>
+          <ul style="list-style: none; margin-bottom: 1.5rem; font-size: 0.85rem; color: var(--text-muted);">
+            <li style="margin-bottom: 0.4rem;">✓ 10,000 API calls / month</li>
+            <li style="margin-bottom: 0.4rem;">✓ Tech Spend Estimator ($/mo)</li>
+            <li style="margin-bottom: 0.4rem;">✓ Sub-50ms cache SLA</li>
           </ul>
         </div>
         <button onclick="requestKey('starter')" class="btn btn-primary" style="width: 100%;">Subscribe Starter</button>
@@ -152,13 +157,12 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
       <div class="card pricing-card">
         <div>
           <h3>Pro</h3>
-          <p>For B2B agencies & SaaS products</p>
-          <div class="price">$99 <span>/ mo</span></div>
-          <ul class="feature-list">
-            <li>100,000 API calls / month</li>
-            <li>Real-time force refresh parameter</li>
-            <li>Batch domain lookups</li>
-            <li>Direct Slack support</li>
+          <p style="font-size: 0.85rem; color: var(--text-dim);">For agencies & SaaS teams</p>
+          <div class="price" style="font-size: 2.2rem; font-weight: 800; color: #fff; margin: 1rem 0;">$99 <span>/ mo</span></div>
+          <ul style="list-style: none; margin-bottom: 1.5rem; font-size: 0.85rem; color: var(--text-muted);">
+            <li style="margin-bottom: 0.4rem;">✓ 100,000 API calls / month</li>
+            <li style="margin-bottom: 0.4rem;">✓ Mass Batch CSV Exporter</li>
+            <li style="margin-bottom: 0.4rem;">✓ Competitor Change Alerts</li>
           </ul>
         </div>
         <button onclick="requestKey('pro')" class="btn btn-secondary" style="width: 100%;">Subscribe Pro</button>
@@ -167,13 +171,12 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
       <div class="card pricing-card">
         <div>
           <h3>Scale</h3>
-          <p>For enterprise enrichment pipelines</p>
-          <div class="price">$249 <span>/ mo</span></div>
-          <ul class="feature-list">
-            <li>500,000 API calls / month</li>
-            <li>Dedicated API instance</li>
-            <li>Custom technology signatures</li>
-            <li>99.9% Uptime Guarantee SLA</li>
+          <p style="font-size: 0.85rem; color: var(--text-dim);">For enterprise enrichment</p>
+          <div class="price" style="font-size: 2.2rem; font-weight: 800; color: #fff; margin: 1rem 0;">$249 <span>/ mo</span></div>
+          <ul style="list-style: none; margin-bottom: 1.5rem; font-size: 0.85rem; color: var(--text-muted);">
+            <li style="margin-bottom: 0.4rem;">✓ 500,000 API calls / month</li>
+            <li style="margin-bottom: 0.4rem;">✓ Reverse IP Visitor Radar</li>
+            <li style="margin-bottom: 0.4rem;">✓ 99.9% Uptime Guarantee</li>
           </ul>
         </div>
         <button onclick="requestKey('scale')" class="btn btn-secondary" style="width: 100%;">Subscribe Scale</button>
@@ -181,28 +184,34 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
     </div>
   </section>
 
-  <!-- Footer -->
-  <footer class="footer" style="padding: 3rem 0; border-top: 1px solid var(--border-color); margin-top: 3rem;">
-    <div class="container flex-between">
-      <div class="logo">
-        <span class="logo-icon">📡</span>
-        <span>Stack<strong>Radar</strong></span>
+  <!-- Unified Footer -->
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-links">
+        <a href="/">Home Scanner</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html">Developer Portal</a>
       </div>
-      <p style="font-size: 0.9rem;">© 2026 StackRadar Inc. Autonomous B2B Data & Intelligence Engine.</p>
+      <p style="text-align: center; color: var(--text-dim); font-size: 0.85rem;">
+        © 2026 StackRadar Inc. Autonomous B2B Data & Intelligence Engine.
+      </p>
     </div>
   </footer>
 
   <!-- Custom Glassmorphic Checkout Modal -->
-  <div id="checkout-modal" class="modal-overlay" style="display: none;">
-    <div class="modal-card card">
-      <button type="button" class="modal-close" onclick="closeCheckoutModal()">✕</button>
+  <div id="checkout-modal" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(3, 7, 18, 0.85); backdrop-filter: blur(16px); z-index: 1000; align-items: center; justify-content: center; padding: 1.5rem;">
+    <div class="modal-card card" style="width: 100%; max-width: 440px; position: relative;">
+      <button type="button" class="modal-close" onclick="closeCheckoutModal()" style="position: absolute; top: 1rem; right: 1rem; background: transparent; border: none; color: var(--text-muted); font-size: 1.2rem; cursor: pointer;">✕</button>
 
       <!-- Step 1: Form View -->
       <div id="modal-form-state">
-        <div class="modal-header">
+        <div class="modal-header" style="text-align: center;">
           <span class="status-badge online" id="modal-tier-badge">STARTER PLAN</span>
           <h2 id="modal-plan-title" style="margin-top: 0.5rem;">Starter Subscription</h2>
-          <div class="price" id="modal-plan-price" style="font-size: 2.2rem; margin: 0.5rem 0;">$29 <span>/ mo</span></div>
+          <div class="price" id="modal-plan-price" style="font-size: 2.2rem; font-weight: 800; color: #fff; margin: 0.5rem 0;">$29 <span>/ mo</span></div>
         </div>
         <form id="modal-checkout-form" style="margin-top: 1.2rem;">
           <input type="hidden" id="modal-selected-tier" value="starter">
@@ -217,8 +226,8 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
       </div>
 
       <!-- Step 2: In-Page Success State -->
-      <div id="modal-success-state" style="display: none; padding: 1rem 0;">
-        <div class="success-icon-badge" style="width: 60px; height: 60px; border-radius: 50%; background: rgba(16, 185, 129, 0.2); border: 2px solid var(--accent); color: var(--accent); font-size: 1.8rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem;">✓</div>
+      <div id="modal-success-state" style="display: none; padding: 1rem 0; text-align: center;">
+        <div style="width: 60px; height: 60px; border-radius: 50%; background: rgba(16, 185, 129, 0.2); border: 2px solid var(--accent); color: var(--accent); font-size: 1.8rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem;">✓</div>
         <h2 style="color: #fff; margin-bottom: 0.4rem;">Payment Confirmed!</h2>
         <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 1.2rem;">Your API key has been provisioned & activated.</p>
         
@@ -241,5 +250,15 @@ curl -X POST "http://localhost:3000/api/v1/analyze" \
   <div id="toast-container" class="toast-container"></div>
 
   <script src="/app.js"></script>
+  <script>
+    function quickScan(domain) {
+      const input = document.getElementById('domain-input');
+      const form = document.getElementById('hero-scanner-form');
+      if (input && form) {
+        input.value = domain;
+        form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      }
+    }
+  </script>
 </body>
 </html>

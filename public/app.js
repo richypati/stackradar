@@ -26,6 +26,20 @@ function initHeroScanner() {
     btnText.textContent = 'Scanning...';
     scanBtn.disabled = true;
 
+    resultsContainer.innerHTML = `
+      <div class="card" style="margin-top: 1.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+          <div>
+            <div class="skeleton" style="width: 180px; height: 28px; margin-bottom: 0.5rem;"></div>
+            <div class="skeleton" style="width: 280px; height: 16px;"></div>
+          </div>
+          <div class="skeleton" style="width: 90px; height: 90px; border-radius: 12px;"></div>
+        </div>
+        <div class="skeleton" style="width: 100%; height: 60px;"></div>
+      </div>
+    `;
+    resultsContainer.classList.add('active');
+
     try {
       const res = await fetch('/api/v1/analyze', {
         method: 'POST',
