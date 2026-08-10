@@ -23,6 +23,9 @@ The product works, but a review found structural and honesty gaps. This roadmap 
 ## Design decisions (approved)
 
 - **Deployment:** Migrate the API to **Render** as a single web service with persistent disk (`render.yaml` already present, disk mount included). Frontend stays served by the same Express static server. Vercel reserved for marketing pages only, if ever needed.
+
+> **⚠️ DECISION (2026-08-10): PHASE 1 BLOCKED ON COST — STAYING ON VERCEL (FREE).**
+> Render's persistent disk requires a paid instance (~$7/mo per service; this blueprint needs the web service + maintenance worker ≈ $14/mo). The free Render tier provides no persistent disk and spins down after idle, defeating Phase 1's purpose. The owner decided to **stay on the free Vercel deployment** (master-2-liard.vercel.app) for now. Phase 1 implementation (blueprint, worker, cron) is committed and ready; it can be activated by deploying to Render when paid hosting is acceptable. Vercel remains ephemeral: radar/alerts/keys/cache do NOT persist across cold starts, and no background maintenance daemons run.
 - **Contact finder:** **Remove** it from code, UI, batch CSV, report pages, and docs. Replace the value prop with "tech stack + spend + security grade."
 - **Sequencing:** Reliability-first, staged. Each phase is independently releasable and versioned.
 
