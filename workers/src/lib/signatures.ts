@@ -365,7 +365,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 1500,
     htmlPatterns: [],
-    headers: { 'x-request-id': /.*/, 'server': /Imperva/i }
+    headers: { 'server': /Imperva/i }
   },
   {
     name: 'Sucuri',
