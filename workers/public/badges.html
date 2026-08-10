@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Security Trust Badge Gallery | StackRadar</title>
+  <meta name="description" content="Browse live StackRadar security trust badges for popular companies and grab one-click embed snippets to display on any website or README.">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container flex-between">
+      <a href="/" class="logo">
+        <span class="logo-icon">📡</span>
+        <span class="logo-text">Stack<strong>Radar</strong></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Scanner</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch Export</a>
+        <a href="/badges.html" class="active">Badges</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html" class="btn btn-secondary btn-sm">Developer Portal</a>
+        <a href="/#pricing" class="btn btn-primary btn-sm">Get API Key</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 3rem 1.5rem;">
+
+    <div style="margin-bottom: 2.5rem;">
+      <span class="status-badge online" style="margin-bottom: 0.5rem; display: inline-block;">LIVE SECURITY BADGES</span>
+      <h1>Security Trust Badge Gallery</h1>
+      <p>Browse live StackRadar security badges and copy ready-to-paste embed snippets for your website footer, README, or docs.</p>
+    </div>
+
+    <!-- Gallery Grid -->
+    <section class="grid grid-3" style="margin-bottom: 2.5rem;">
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/github.com.svg" alt="StackRadar security badge for github.com" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">github.com</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('github.com')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/stripe.com.svg" alt="StackRadar security badge for stripe.com" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">stripe.com</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('stripe.com')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/vercel.com.svg" alt="StackRadar security badge for vercel.com" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">vercel.com</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('vercel.com')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/shopify.com.svg" alt="StackRadar security badge for shopify.com" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">shopify.com</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('shopify.com')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/openai.com.svg" alt="StackRadar security badge for openai.com" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">openai.com</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('openai.com')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/supabase.com.svg" alt="StackRadar security badge for supabase.com" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">supabase.com</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('supabase.com')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/linear.app.svg" alt="StackRadar security badge for linear.app" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">linear.app</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('linear.app')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/figma.com.svg" alt="StackRadar security badge for figma.com" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">figma.com</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('figma.com')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/notion.so.svg" alt="StackRadar security badge for notion.so" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">notion.so</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('notion.so')">Copy embed code</button>
+      </div>
+      <div class="card" style="text-align: center;">
+        <img src="/api/v1/badge/slack.com.svg" alt="StackRadar security badge for slack.com" style="margin-bottom: 1rem;">
+        <h3 style="margin-bottom: 0.8rem;">slack.com</h3>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyBadgeEmbed('slack.com')">Copy embed code</button>
+      </div>
+    </section>
+
+    <!-- Generate Your Own -->
+    <section class="card" style="margin-bottom: 2.5rem;">
+      <h2>Generate your own badge</h2>
+      <p style="margin-bottom: 1.2rem;">Type any domain to build a live security trust badge snippet for your own site:</p>
+
+      <form id="custom-badge-form" style="display: flex; gap: 1rem; margin-bottom: 1.2rem;">
+        <input type="text" id="custom-domain-input" placeholder="e.g. yourdomain.com" required autocomplete="off" style="flex: 1; background: #050810; border: 1px solid var(--border-color); color: #fff; padding: 0.8rem; border-radius: 8px; font-family: var(--font-mono); outline: none;">
+        <button type="submit" class="btn btn-primary">Generate Embed Code</button>
+      </form>
+
+      <div id="custom-badge-result" style="display: none;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+          <label style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600;">Your Embed Snippet</label>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="copyCustomBadgeEmbed()">Copy snippet</button>
+        </div>
+        <pre id="custom-badge-output" class="code-block" style="margin-top: 0;"></pre>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-links">
+        <a href="/">Home Scanner</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/badges.html">Badges</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html">Developer Portal</a>
+      </div>
+      <p style="text-align: center; color: var(--text-dim); font-size: 0.85rem;">
+        © 2026 StackRadar Inc. Autonomous B2B Data & Intelligence Engine.
+      </p>
+    </div>
+  </footer>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/app.js"></script>
+  <script>
+    const BADGE_ORIGIN = 'https://stackradar.stackradarapp.workers.dev';
+
+    function badgeEmbed(domain) {
+      const d = String(domain || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+      if (!d) return '';
+      return '<a href="' + BADGE_ORIGIN + '/report/' + d + '" target="_blank">\n  <img src="' + BADGE_ORIGIN + '/api/v1/badge/' + d + '.svg" alt="StackRadar Verified"/>\n</a>';
+    }
+
+    function copyBadgeEmbed(domain) {
+      const snippet = badgeEmbed(domain);
+      if (!snippet) return;
+      navigator.clipboard.writeText(snippet);
+      showToast('Embed code copied!', 'success');
+    }
+
+    function copyCustomBadgeEmbed() {
+      const pre = document.getElementById('custom-badge-output');
+      if (pre && pre.textContent) {
+        navigator.clipboard.writeText(pre.textContent);
+        showToast('Embed code copied!', 'success');
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.getElementById('custom-badge-form');
+      const input = document.getElementById('custom-domain-input');
+      const result = document.getElementById('custom-badge-result');
+      const output = document.getElementById('custom-badge-output');
+
+      if (form) {
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const snippet = badgeEmbed(input.value);
+          if (!snippet) return;
+          output.textContent = snippet;
+          result.style.display = 'block';
+        });
+      }
+    });
+  </script>
+</body>
+</html>
