@@ -4,6 +4,19 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v4.1.0] - 2026-08-10 (Pre-Deployment E2E Verification Suite)
+
+### Added
+- **10-Stage Puppeteer E2E Test Suite (`scripts/full_e2e_suite.js`)**: Automated headless Chrome suite covering the full user journey — home scanner (`vercel.com`), quick-search pills (`stripe.com`), mass batch CSV exporter, reverse IP visitor radar, competitor alerts, API docs code tabs, developer portal sandbox, checkout modal & Stripe session, dynamic SVG trust badge engine, and pre-rendered SEO report pages.
+- **Zero-Error Enforcement**: Suite asserts zero broken links, zero JS runtime errors, and zero console errors across all 10 stages.
+- **SVG Favicon**: Added `/favicon.svg` and linked it across all pages plus SEO report templates to eliminate favicon 404 console noise.
+
+### Changed
+- **`npm test`**: Now runs both unit tests (`test/app.test.js`) and the full Puppeteer E2E suite sequentially.
+- **`server.js`**: Added `/favicon.ico` redirect route to serve the SVG favicon for implicit browser requests.
+
+---
+
 ## [v3.0.0] - 2026-08-09 (StackRadar 3.0 Platform Upgrade)
 
 ### Added
