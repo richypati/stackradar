@@ -40,6 +40,7 @@ function initHeroScanner() {
       </div>
     `;
     resultsContainer.classList.add('active');
+    resultsContainer.style.display = 'block';
 
     try {
       const res = await fetch('/api/v1/analyze', {
@@ -53,8 +54,7 @@ function initHeroScanner() {
         renderScanResults(json.data, resultsContainer);
       } else {
         resultsContainer.innerHTML = `<div class="card" style="border-color: var(--danger);"><p style="color: var(--danger);">Error: ${json.message}</p></div>`;
-    resultsContainer.classList.add('active');
-    resultsContainer.style.display = 'block';
+        resultsContainer.classList.add('active');
       }
     } catch (err) {
       resultsContainer.innerHTML = `<div class="card" style="border-color: var(--danger);"><p style="color: var(--danger);">Connection Error: Could not inspect domain.</p></div>`;
