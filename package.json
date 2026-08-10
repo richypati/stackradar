@@ -1,6 +1,6 @@
 {
   "name": "stackradar",
-  "version": "6.2.0",
+  "version": "6.2.1",
   "description": "Autonomous B2B Micro-Intelligence API & Dashboard SaaS Suite",
   "main": "server.js",
   "scripts": {

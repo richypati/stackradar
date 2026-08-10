@@ -4,6 +4,24 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.2.1] - 2026-08-10 (Test Automation & Reliability)
+
+### Added
+- **Full API integration test suite** (`test/api.test.js`): boots the real server and exercises all 17 routes including auth paths (invalid key 401, quota-exhausted 429, rate-limit 429), the 50-domain batch cap, webhook payloads, badge fallback, and SEO endpoints.
+- **Library unit test suite** (`test/lib.test.js`): coverage for `db`, `seo`, `payments`, `signatures`, `prober`, and `monitor` modules (32 tests).
+- **Mocked Stripe checkout session tests** (`test/stripe.test.js`): verify per-tier pricing, subscription mode, auth, metadata, and error paths without a live key.
+- Workers (Cloudflare) vitest suite verified against the ported implementation.
+
+### Fixed
+- **Domain cache expiry**: ISO timestamps were compared against SQLite `CURRENT_TIMESTAMP` (whose space sorts before `T`), so cached entries never expired. Cache reads/purges now compare ISO-to-ISO.
+- **Webhook signature verification**: `timingSafeEqual` threw on wrong-length signatures; now returns `false`.
+- **Domain normalization**: explicit ports (`example.com:8443`) are now stripped instead of being rejected as invalid.
+
+### Changed
+- `npm test` now runs unit + lib + Stripe + API + E2E suites (94 tests, exit 0).
+
+---
+
 ## [v6.2.0] - 2026-08-10 (Growth)
 
 ### Added
