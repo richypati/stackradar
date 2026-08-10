@@ -4,6 +4,13 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.2.0] - 2026-08-10 (Growth)
+
+### Changed
+- **Expanded signature catalog from 36 to 50+** (CDNs, auth, CMS, AI tooling, monitoring, payments).
+
+---
+
 ## [v6.1.0] - 2026-08-10 (Correctness Cleanup)
 
 ### Removed

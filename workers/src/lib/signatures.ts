@@ -346,6 +346,198 @@ export const SIGNATURES: TechSignature[] = [
     estimated_cost: 2200,
     htmlPatterns: [/js\.hs-scripts\.com/, /js\.hsforms\.net/],
     headers: {}
+  },
+
+  // CDNs & Security
+  {
+    name: 'Akamai',
+    category: 'CDN & Security',
+    icon: 'akamai',
+    confidence: 'high',
+    estimated_cost: 1200,
+    htmlPatterns: [],
+    headers: { 'x-akamai-transformed': /.*/ }
+  },
+  {
+    name: 'Imperva',
+    category: 'CDN & Security',
+    icon: 'imperva',
+    confidence: 'medium',
+    estimated_cost: 1500,
+    htmlPatterns: [],
+    headers: { 'x-request-id': /.*/, 'server': /Imperva/i }
+  },
+  {
+    name: 'Sucuri',
+    category: 'CDN & Security',
+    icon: 'sucuri',
+    confidence: 'high',
+    estimated_cost: 250,
+    htmlPatterns: [],
+    headers: { 'server': /Sucuri/i }
+  },
+  {
+    name: 'jsDelivr',
+    category: 'CDN',
+    icon: 'jsdelivr',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/cdn\.jsdelivr\.net/],
+    headers: {}
+  },
+  {
+    name: 'Bunny',
+    category: 'CDN',
+    icon: 'bunny',
+    confidence: 'high',
+    estimated_cost: 100,
+    htmlPatterns: [],
+    headers: { 'server': /BunnyCDN/i }
+  },
+
+  // Auth & Identity
+  {
+    name: 'Okta',
+    category: 'Authentication',
+    icon: 'okta',
+    confidence: 'high',
+    estimated_cost: 400,
+    htmlPatterns: [/okta-sign-in/, /\.okta\.com/],
+    headers: {}
+  },
+  {
+    name: 'Keycloak',
+    category: 'Authentication',
+    icon: 'keycloak',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/keycloak/],
+    headers: { 'x-keycloak': /.*/ }
+  },
+  {
+    name: 'Amazon Cognito',
+    category: 'Authentication',
+    icon: 'aws',
+    confidence: 'high',
+    estimated_cost: 100,
+    htmlPatterns: [/cognito-identity\.amazonaws\.com/, /amazoncognito\.com/],
+    headers: {}
+  },
+
+  // CMS
+  {
+    name: 'Drupal',
+    category: 'CMS',
+    icon: 'drupal',
+    confidence: 'high',
+    estimated_cost: 100,
+    htmlPatterns: [/drupal\.js/, /drupal-settings-json/],
+    headers: { 'x-generator': /Drupal/i }
+  },
+  {
+    name: 'Docusaurus',
+    category: 'CMS',
+    icon: 'docusaurus',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/docusaurus/],
+    headers: {}
+  },
+  {
+    name: 'Sanity',
+    category: 'CMS / Headless',
+    icon: 'sanity',
+    confidence: 'high',
+    estimated_cost: 300,
+    htmlPatterns: [/\.sanity\.io/, /__sanity/],
+    headers: {}
+  },
+  {
+    name: 'Contentful',
+    category: 'CMS / Headless',
+    icon: 'contentful',
+    confidence: 'high',
+    estimated_cost: 450,
+    htmlPatterns: [/contentful/],
+    headers: {}
+  },
+
+  // AI Tooling
+  {
+    name: 'OpenAI',
+    category: 'AI Tooling',
+    icon: 'openai',
+    confidence: 'medium',
+    estimated_cost: 500,
+    htmlPatterns: [/openai/, /chatgpt/],
+    headers: {}
+  },
+  {
+    name: 'Anthropic',
+    category: 'AI Tooling',
+    icon: 'anthropic',
+    confidence: 'medium',
+    estimated_cost: 500,
+    htmlPatterns: [/anthropic/, /claude/],
+    headers: {}
+  },
+  {
+    name: 'LangChain',
+    category: 'AI Tooling',
+    icon: 'langchain',
+    confidence: 'medium',
+    estimated_cost: 250,
+    htmlPatterns: [/langchain/],
+    headers: {}
+  },
+  {
+    name: 'Vercel AI SDK',
+    category: 'AI Tooling',
+    icon: 'vercel',
+    confidence: 'medium',
+    estimated_cost: 100,
+    htmlPatterns: [/ai-sdk/],
+    headers: {}
+  },
+
+  // Monitoring
+  {
+    name: 'Grafana',
+    category: 'Monitoring',
+    icon: 'grafana',
+    confidence: 'high',
+    estimated_cost: 500,
+    htmlPatterns: [/grafana/],
+    headers: {}
+  },
+  {
+    name: 'Kibana',
+    category: 'Monitoring',
+    icon: 'kibana',
+    confidence: 'high',
+    estimated_cost: 800,
+    htmlPatterns: [/kibana/],
+    headers: {}
+  },
+
+  // Payments
+  {
+    name: 'Adyen',
+    category: 'Payment Processor',
+    icon: 'adyen',
+    confidence: 'high',
+    estimated_cost: 1000,
+    htmlPatterns: [/adyen/],
+    headers: { 'x-adyen-*': /.*/ }
+  },
+  {
+    name: 'PayPal',
+    category: 'Payment Processor',
+    icon: 'paypal',
+    confidence: 'high',
+    estimated_cost: 1500,
+    htmlPatterns: [/paypal\.com/, /paypalobjects/],
+    headers: { 'x-paypal-request-id': /.*/ }
   }
 ];
 

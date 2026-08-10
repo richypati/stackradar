@@ -10,7 +10,7 @@ StackRadar is an autonomous B2B SaaS platform that performs real-time technology
 
 ## ⚡ Key Features Matrix
 
-- 🎯 **Technology Fingerprinting**: Detects 36 modern frameworks, analytics, CDNs, payments, and CMS tools.
+- 🎯 **Technology Fingerprinting**: Detects 50+ modern frameworks, analytics, CDNs, payments, and CMS tools.
 - 💰 **Estimated Monthly Tech Budget ($/mo)**: Calculates monthly tech spend (Enterprise `$3k+/mo`, Growth `$800-$3k/mo`, Bootstrap `<$800/mo`).
 - 📊 **Mass Batch CSV Exporter (`/batch.html`)**: Enrich 50+ domains simultaneously and export formatted CSV lead lists.
 - 👁️ **Reverse IP Anonymous Visitor Identifier (`/radar.html`)**: 1-line JS tracker (`radar.js`) for corporate traffic lead feeds.
