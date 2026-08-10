@@ -56,3 +56,24 @@ jobs:
       run: node scripts/full_e2e_suite.js
       env:
         E2E_BASE_URL: ${{ vars.RENDER_PRODUCTION_URL }}
+
+  workers-test:
+    name: Cloudflare Workers Tests
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Source Code
+      uses: actions/checkout@v4
+
+    - name: Use Node.js 20.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20.x
+        cache: 'npm'
+
+    - name: Install Workers Dependencies
+      working-directory: workers
+      run: npm ci
+
+    - name: Run Workers Test Suite
+      working-directory: workers
+      run: npm test
