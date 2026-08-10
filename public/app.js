@@ -39,6 +39,7 @@ function initHeroScanner() {
       </div>
     `;
     resultsContainer.classList.add('active');
+    resultsContainer.style.display = 'block';
 
     try {
       const res = await fetch('/api/v1/analyze', {
