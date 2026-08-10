@@ -10,7 +10,7 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 - **Decision-Maker Contact Finder**: Removed the fabricated role-based corporate contact emails (`cto@`, `engineering@`, `sales@`) — no longer generated or rendered anywhere.
 
 ### Changed
-- **README accuracy**: Corrected the signature count to 38 (was "50+") and the version badge to v6.0.0.
+- **README accuracy**: Corrected the signature count to 36 (was "50+") and the version badge to v6.0.0.
 - **Deployment URLs**: Updated frontend embed/API URLs to the `stackradar.stackradarapp.workers.dev` deployment.
 
 ### Retired
