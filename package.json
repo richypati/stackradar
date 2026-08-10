@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node test/app.test.js && node test/lib.test.js && node test/api.test.js && node scripts/full_e2e_suite.js",
+    "test": "node test/app.test.js && node test/lib.test.js && node test/stripe.test.js && node test/api.test.js && node scripts/full_e2e_suite.js",
     "monitor": "node lib/monitor.js"
   },
   "keywords": [
