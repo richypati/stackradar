@@ -1,0 +1,442 @@
+/**
+ * StackRadar Library Unit Test Suite
+ *
+ * Exercises the untested functional surface of the lib modules:
+ *   - lib/db.js        (API key lifecycle, quotas, cache, visitors, alerts, stats)
+ *   - lib/seo.js       (report HTML, sitemap, robots, RSS, badge SVG)
+ *   - lib/payments.js  (plan map, activation email, HMAC verify, Stripe error path)
+ *   - lib/signatures.js(tech fingerprint matcher across the full signature DB)
+ *   - lib/prober.js    (SSRF safety, normalization, invalid-input guards)
+ *   - lib/monitor.js   (export surface only - no live network)
+ *
+ * Usage:
+ *   node test/lib.test.js
+ */
+const assert = require('assert');
+const os = require('os');
+const fs = require('fs');
+const path = require('path');
+
+// Isolate the DB from any real environment / repo data
+const TEST_DB = path.join(os.tmpdir(), `stackradar-lib-${process.pid}.db`);
+process.env.DB_PATH = TEST_DB;
+
+const { TIER_QUOTAS } = require('../lib/db');
+const db = require('../lib/db');
+const seo = require('../lib/seo');
+const payments = require('../lib/payments');
+const { SIGNATURES, matchSignatures } = require('../lib/signatures');
+const { isSafeDomain, normalizeDomain, analyzeDomain } = require('../lib/prober');
+const { runMaintenanceCycle } = require('../lib/monitor');
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function test(name, fn) {
+  return Promise.resolve()
+    .then(fn)
+    .then(() => {
+      passed++;
+      console.log(`  ✓ ${name}`);
+    })
+    .catch((err) => {
+      failed++;
+      failures.push({ name, err });
+      console.log(`  ❌ ${name}: ${err.message}`);
+    });
+}
+
+// ------------------------------------------------------------------
+// lib/db.js — API Key Lifecycle & Quotas
+// ------------------------------------------------------------------
+async function testDb() {
+  console.log('\n▶ lib/db.js: API key lifecycle & quotas');
+
+  await test('createApiKey provisions sr_live keys per tier with correct quota', () => {
+    const freeKey = db.createApiKey('free@test.io', 'free');
+    assert.ok(freeKey.key.startsWith('sr_live_'), 'free key should start with sr_live_');
+    assert.strictEqual(freeKey.tier, 'free');
+    assert.strictEqual(freeKey.quota, TIER_QUOTAS.free);
+    assert.ok(freeKey.resetAt && freeKey.resetAt.includes('T'), 'resetAt should be ISO datetime');
+
+    assert.strictEqual(db.createApiKey('pro@test.io', 'pro').quota, TIER_QUOTAS.pro);
+    assert.strictEqual(db.createApiKey('scale@test.io', 'scale').quota, TIER_QUOTAS.scale);
+    assert.strictEqual(db.createApiKey('starter@test.io', 'starter').quota, TIER_QUOTAS.starter);
+    assert.strictEqual(db.createApiKey('bogus@test.io', 'not-a-tier').quota, TIER_QUOTAS.free, 'unknown tier should fall back to free');
+  });
+
+  await test('getApiKey returns the stored record and null for unknown keys', () => {
+    const created = db.createApiKey('lookup@test.io');
+    const record = db.getApiKey(created.key);
+    assert.ok(record, 'created key should be retrievable');
+    assert.strictEqual(record.user_email, 'lookup@test.io');
+    assert.strictEqual(record.tier, 'free');
+    assert.strictEqual(db.getApiKey('sr_live_does_not_exist'), null);
+    assert.strictEqual(db.getApiKey(undefined), null);
+    assert.strictEqual(db.getApiKey(null), null);
+  });
+
+  await test('sandbox key falls back to a seeded pro-tier key and is idempotent', () => {
+    const sandbox = db.getOrCreateSandboxKey();
+    assert.ok(sandbox.key.startsWith('sr_live_demo_sandbox_'), 'sandbox key should use the demo prefix');
+    assert.strictEqual(sandbox.tier, 'pro');
+    assert.strictEqual(db.getOrCreateSandboxKey().key, sandbox.key, 'sandbox key should be stable across calls');
+    const viaGet = db.getApiKey(sandbox.key);
+    assert.ok(viaGet && viaGet.key === sandbox.key, 'getApiKey should resolve sandbox keys');
+  });
+
+  await test('incrementKeyUsage bumps current_usage by 1', () => {
+    const created = db.createApiKey('usage@test.io');
+    const before = db.getApiKey(created.key).current_usage;
+    db.incrementKeyUsage(created.key);
+    assert.strictEqual(db.getApiKey(created.key).current_usage, before + 1);
+  });
+
+  await test('domain cache stores, reads, and upserts parsed JSON', () => {
+    db.cacheDomain('cached.example.com', { domain: 'cached.example.com', tech_count: 3 }, 3600);
+    const hit = db.getCachedDomain('CACHED.EXAMPLE.COM ');
+    assert.ok(hit, 'cache should be case-insensitive');
+    assert.strictEqual(hit.tech_count, 3);
+
+    db.cacheDomain('cached.example.com', { domain: 'cached.example.com', tech_count: 9 }, 3600);
+    assert.strictEqual(db.getCachedDomain('cached.example.com').tech_count, 9, 'upsert should overwrite');
+  });
+
+  await test('expired cache entries are ignored and purged by cleanExpiredCache', () => {
+    db.cacheDomain('expired.example.com', { domain: 'expired.example.com' }, -60);
+    assert.strictEqual(db.getCachedDomain('expired.example.com'), null, 'expired entry should not be returned');
+    const res = db.cleanExpiredCache();
+    assert.ok(Number.isInteger(res.changes), 'cleanExpiredCache should return a run result');
+  });
+
+  await test('visitor logging round-trips through getRecentVisitors', () => {
+    db.logVisitor('203.0.113.7', 'corp.example.com', '/pricing', '$10k / mo');
+    const recent = db.getRecentVisitors(5);
+    assert.ok(recent.length >= 1, 'visitor feed should be non-empty');
+    assert.ok(recent.some(v => v.domain === 'corp.example.com' && v.visitor_ip === '203.0.113.7'));
+  });
+
+  await test('tracked domains round-trip through getTrackedDomains', () => {
+    db.addTrackedDomain('tracker@test.io', 'linear.app');
+    const list = db.getTrackedDomains('tracker@test.io');
+    assert.ok(list.some(d => d.domain === 'linear.app'));
+    assert.strictEqual(db.getTrackedDomains('nobody@test.io').length, 0);
+  });
+
+  await test('getSystemStats reports numeric aggregates', () => {
+    const stats = db.getSystemStats();
+    for (const k of ['totalCached', 'totalKeys', 'totalRequests', 'avgLatencyMs']) {
+      assert.ok(Number.isFinite(stats[k]), `${k} should be numeric`);
+    }
+    assert.ok(stats.totalKeys >= 1, 'at least the sandbox key should be counted');
+  });
+}
+
+// ------------------------------------------------------------------
+// lib/seo.js — SEO / SSR generators
+// ------------------------------------------------------------------
+async function testSeo() {
+  console.log('\n▶ lib/seo.js: report, sitemap, robots, RSS & badge generators');
+
+  const analysis = {
+    domain: 'example.com',
+    status: 'online',
+    server_header: 'Vercel',
+    response_time_ms: 120,
+    analyzed_at: '2026-08-10T00:00:00.000Z',
+    tech_count: 2,
+    tech_stack: [
+      { name: 'Next.js', category: 'Web Framework' },
+      { name: 'Vercel', category: 'Cloud Infrastructure' }
+    ],
+    security_audit: {
+      grade: 'A+',
+      score: 92,
+      checks: [
+        { name: 'HSTS Header', status: 'pass', detail: 'enabled' },
+        { name: 'X-Frame-Options', status: 'fail', detail: 'missing' }
+      ]
+    },
+    estimated_monthly_spend: '$1,200 / mo',
+    budget_tier: 'Growth'
+  };
+
+  await test('generateReportHTML renders domain, tech, grade & escaping', () => {
+    const html = seo.generateReportHTML(analysis, 'https://stackradar.io');
+    assert.ok(html.includes('example.com'), 'report should contain the domain');
+    assert.ok(html.includes('StackRadar'), 'report should be branded');
+    assert.ok(html.includes('Next.js') && html.includes('Web Framework'), 'report should render tech badges');
+    assert.ok(html.includes('Security Grade (92/100)'), 'report should render the security grade');
+    assert.ok(html.includes('https://stackradar.io/report/example.com'), 'report should include canonical url');
+    assert.ok(!html.includes('Report Generation Error'), 'report should not contain error text');
+  });
+
+  await test('generateReportHTML escapes unsanitized input (XSS)', () => {
+    const evil = {
+      ...analysis,
+      domain: '<script>alert(1)</script>',
+      server_header: '"><img src=x onerror=alert(1)>'
+    };
+    const html = seo.generateReportHTML(evil, 'https://stackradar.io');
+    assert.ok(!html.includes('<script>alert(1)</script>'), 'domain should be HTML-escaped');
+    assert.ok(html.includes('&lt;script&gt;'), 'escaped domain should appear as entities');
+  });
+
+  await test('generateSitemapXML produces valid urlset with base + popular domains', () => {
+    const xml = seo.generateSitemapXML('https://stackradar.io');
+    assert.ok(xml.startsWith('<?xml'), 'sitemap should be XML');
+    assert.ok(xml.includes('<urlset'), 'sitemap should declare a urlset');
+    assert.ok(xml.includes('<loc>https://stackradar.io/</loc>'), 'sitemap should include home');
+    assert.ok(xml.includes('<loc>https://stackradar.io/report/stripe.com</loc>'), 'sitemap should include report pages');
+    for (const d of seo.POPULAR_DOMAINS) {
+      assert.ok(xml.includes(`/report/${d}`), `sitemap should include ${d}`);
+    }
+  });
+
+  await test('generateSitemapXML dedupes custom domains', () => {
+    const xml = seo.generateSitemapXML('https://x.io', ['stripe.com', 'custom.io']);
+    assert.ok(xml.includes('/report/custom.io'), 'custom domain should be added');
+    const count = xml.split('/report/stripe.com').length - 1;
+    assert.strictEqual(count, 1, 'stripe.com should appear exactly once');
+  });
+
+  await test('generateRobotsTXT references the sitemap', () => {
+    const txt = seo.generateRobotsTXT('https://stackradar.io');
+    assert.ok(txt.includes('User-agent: *'), 'robots should allow all agents');
+    assert.ok(txt.includes('Sitemap: https://stackradar.io/sitemap.xml'), 'robots should point at the sitemap');
+  });
+
+  await test('generateRSSXML produces valid RSS channel with feed items', () => {
+    const rss = seo.generateRSSXML('https://stackradar.io');
+    assert.ok(rss.startsWith('<?xml'), 'feed should be XML');
+    assert.ok(rss.includes('<rss version="2.0">'), 'feed should declare RSS 2.0');
+    assert.ok(rss.includes('<channel>'), 'feed should declare a channel');
+    assert.ok(rss.includes('StackRadar Developer Tech Intelligence Feed'), 'feed should be titled');
+    for (const d of seo.POPULAR_DOMAINS) {
+      assert.ok(rss.includes(`/report/${d}`), `feed should include ${d}`);
+    }
+  });
+
+  await test('generateBadgeSVG colors by grade and embeds metrics', () => {
+    const good = seo.generateBadgeSVG('stripe.com', 'A+', 100, 50);
+    assert.ok(good.startsWith('<svg'), 'badge should be SVG');
+    assert.ok(good.includes('#10b981'), 'A+ should use green');
+    assert.ok(good.includes('Grade A+'), 'badge should show the grade');
+    assert.ok(good.includes('50ms'), 'badge should show latency');
+
+    const bad = seo.generateBadgeSVG('bad.example.com', 'C', 40, 900);
+    assert.ok(bad.includes('#ef4444'), 'C should use red');
+  });
+
+  await test('escapeHTML covers all dangerous entities and null input', () => {
+    assert.strictEqual(seo.escapeHTML('<a href="x">&\'</a>'), '&lt;a href=&quot;x&quot;&gt;&amp;&#039;&lt;/a&gt;');
+    assert.strictEqual(seo.escapeHTML(''), '');
+    assert.strictEqual(seo.escapeHTML(null), '');
+    assert.strictEqual(seo.escapeHTML(undefined), '');
+    assert.strictEqual(seo.escapeHTML('plain text'), 'plain text');
+  });
+}
+
+// ------------------------------------------------------------------
+// lib/payments.js — plans, emails, webhook HMAC, Stripe error path
+// ------------------------------------------------------------------
+async function testPayments() {
+  console.log('\n▶ lib/payments.js: plans, activation email, HMAC & Stripe');
+
+  await test('PLANS map defines all tiers with price/quota', () => {
+    assert.strictEqual(payments.PLANS.starter.price, 29);
+    assert.strictEqual(payments.PLANS.starter.quota, 10000);
+    assert.strictEqual(payments.PLANS.pro.price, 99);
+    assert.strictEqual(payments.PLANS.pro.quota, 100000);
+    assert.strictEqual(payments.PLANS.scale.price, 249);
+    assert.strictEqual(payments.PLANS.scale.quota, 500000);
+  });
+
+  await test('generateKeyActivationEmail embeds recipient, key, tier & quota', () => {
+    const email = payments.generateKeyActivationEmail('dev@example.com', 'sr_live_abc123', 'starter', 10000);
+    assert.ok(email.includes('dev@example.com'), 'email should address the recipient');
+    assert.ok(email.includes('sr_live_abc123'), 'email should include the API key');
+    assert.ok(email.includes('STARTER'), 'email should show the tier');
+    assert.ok(email.includes('10,000 requests'), 'email should format the quota');
+  });
+
+  await test('verifyLemonSqueezySignature accepts valid HMAC and rejects tampered', async () => {
+    const crypto = require('crypto');
+    const body = JSON.stringify({ event_name: 'order_created' });
+    const secret = 'webhook_secret';
+    const digest = crypto.createHmac('sha256', secret).update(body).digest('hex');
+    assert.strictEqual(payments.verifyLemonSqueezySignature(body, digest, secret), true);
+    assert.strictEqual(payments.verifyLemonSqueezySignature(body, 'deadbeef', secret), false);
+    assert.strictEqual(payments.verifyLemonSqueezySignature(body, '', secret), true, 'empty sig should pass in test mode');
+    assert.strictEqual(payments.verifyLemonSqueezySignature(body, digest, ''), true, 'empty secret should pass in test mode');
+  });
+
+  await test('createStripeCheckoutSession rejects when secret key is missing', async () => {
+    const prev = process.env.STRIPE_SECRET_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+    try {
+      await assert.rejects(
+        payments.createStripeCheckoutSession('dev@example.com', 'starter', 'https://stackradar.io'),
+        /Stripe Secret Key is not configured/
+      );
+    } finally {
+      if (prev !== undefined) process.env.STRIPE_SECRET_KEY = prev;
+    }
+  });
+}
+
+// ------------------------------------------------------------------
+// lib/signatures.js — full tech fingerprint matcher
+// ------------------------------------------------------------------
+async function testSignatures() {
+  console.log('\n▶ lib/signatures.js: technology fingerprint matcher');
+
+  await test('matches frameworks via HTML patterns', () => {
+    const html = '<div id="root" data-reactroot=""><script src="/_next/static/x.js"></script><script>ga(\'create\')</script><script src="https://js.stripe.com/v3/"></script></div>';
+    const names = matchSignatures({}, html).map(m => m.name);
+    for (const expected of ['React', 'Next.js', 'Google Analytics', 'Stripe']) {
+      assert.ok(names.includes(expected), `should detect ${expected}`);
+    }
+  });
+
+  await test('matches infrastructure via response headers', () => {
+    const headers = {
+      'server': 'cloudflare',
+      'x-vercel-id': 'iad1::::',
+      'x-powered-by': 'Next.js',
+      'x-shopify-stage': 'production'
+    };
+    const names = matchSignatures(headers, '').map(m => m.name);
+    for (const expected of ['Cloudflare', 'Vercel', 'Next.js', 'Shopify']) {
+      assert.ok(names.includes(expected), `should detect ${expected} from headers`);
+    }
+  });
+
+  await test('matches CMS & builders', () => {
+    const html = '<meta name="generator" content="WordPress 6.0"><link rel="stylesheet" href="/wp-content/themes/x/style.css"><script src="https://assets.website-files.com/foo.js"></script>';
+    const names = matchSignatures({}, html).map(m => m.name);
+    assert.ok(names.includes('WordPress'), 'should detect WordPress');
+    assert.ok(names.includes('Webflow'), 'should detect Webflow');
+  });
+
+  await test('returns empty for unknown fingerprints', () => {
+    assert.strictEqual(matchSignatures({ server: 'nginx/1.2' }, '<html>nothing here</html>').length, 0);
+    assert.strictEqual(matchSignatures({}, '').length, 0);
+    assert.strictEqual(matchSignatures(null, null).length, 0);
+  });
+
+  await test('header matching is case-insensitive on keys', () => {
+    const names = matchSignatures({ 'X-Powered-By': 'Nuxt', 'Server': 'Vercel' }, '').map(m => m.name);
+    assert.ok(names.includes('Nuxt.js'), 'should match Nuxt via uppercase header key');
+    assert.ok(names.includes('Vercel'), 'should match Vercel via uppercase header key');
+  });
+
+  await test('signature DB has 30+ entries with required fields', () => {
+    assert.ok(SIGNATURES.length >= 30, `signature DB should have 30+ entries (has ${SIGNATURES.length})`);
+    for (const sig of SIGNATURES) {
+      assert.ok(sig.name, 'signature requires a name');
+      assert.ok(sig.category, 'signature requires a category');
+      assert.ok(typeof sig.confidence === 'string', 'signature requires confidence');
+      assert.ok(Number.isFinite(sig.estimated_cost ?? 0), 'signature cost must be numeric');
+      assert.ok(Array.isArray(sig.htmlPatterns) && typeof sig.headers === 'object', 'signature requires htmlPatterns + headers');
+    }
+  });
+
+  await test('estimated costs feed the budget calculation in prober', async () => {
+    // Stripe (1500) + Fastly (2000) + HubSpot (2200) should exceed the Enterprise threshold
+    const html = '<script src="https://js.stripe.com/v3/"></script>';
+    const headers = { 'via': 'fastly', 'x-fastly-request-id': 'x' };
+    const matches = matchSignatures(headers, html);
+    const total = matches.reduce((sum, t) => sum + (t.estimated_cost || 0), 0);
+    assert.ok(total >= 3000, `expected Enterprise-level spend, got $${total}`);
+  });
+}
+
+// ------------------------------------------------------------------
+// lib/prober.js — SSRF safety, normalization & guards
+// ------------------------------------------------------------------
+async function testProber() {
+  console.log('\n▶ lib/prober.js: SSRF safety, normalization & input guards');
+
+  await test('isSafeDomain blocks localhost, metadata, private IPs & IPv6', () => {
+    assert.strictEqual(isSafeDomain('example.com'), true);
+    assert.strictEqual(isSafeDomain('sub.example.com'), true);
+    assert.strictEqual(isSafeDomain('10.0.0.1'), false, 'private IPv4 should be blocked');
+    assert.strictEqual(isSafeDomain('192.168.1.1'), false, 'private IPv4 should be blocked');
+    assert.strictEqual(isSafeDomain('172.16.0.1'), false, 'private IPv4 should be blocked');
+    assert.strictEqual(isSafeDomain('::1'), false, 'IPv6 loopback should be blocked');
+    assert.strictEqual(isSafeDomain('fe80::1'), false, 'link-local IPv6 should be blocked');
+    assert.strictEqual(isSafeDomain('169.254.169.254'), false, 'AWS IMDS should be blocked');
+    assert.strictEqual(isSafeDomain('metadata.google.internal'), false, 'GCP metadata should be blocked');
+    assert.strictEqual(isSafeDomain('instance-data'), false, 'EC2 metadata alias should be blocked');
+    assert.strictEqual(isSafeDomain('localhost'), false, 'localhost should be blocked');
+    assert.strictEqual(isSafeDomain('app.internal'), false, '.internal TLD should be blocked');
+    assert.strictEqual(isSafeDomain('app.local'), false, '.local TLD should be blocked');
+    assert.strictEqual(isSafeDomain('dev.test'), false, '.test TLD should be blocked');
+    assert.strictEqual(isSafeDomain('example.com/path'), false, 'paths should be rejected');
+    assert.strictEqual(isSafeDomain('notadomain'), false, 'missing TLD should be rejected');
+    assert.strictEqual(isSafeDomain(null), false);
+  });
+
+  await test('normalizeDomain strips scheme, www, port and path', () => {
+    assert.strictEqual(normalizeDomain('https://www.example.com:8443/pricing'), 'example.com');
+    assert.strictEqual(normalizeDomain('http://example.com'), 'example.com');
+    assert.strictEqual(normalizeDomain('EXAMPLE.COM/'), 'example.com');
+    assert.strictEqual(normalizeDomain('  github.com  '), 'github.com');
+    assert.strictEqual(normalizeDomain('127.0.0.1'), null, 'IP should normalize to null');
+    assert.strictEqual(normalizeDomain(null), null);
+    assert.strictEqual(normalizeDomain(undefined), null);
+  });
+
+  await test('analyzeDomain rejects invalid input before any network', async () => {
+    await assert.rejects(analyzeDomain(''), /Invalid domain input/);
+    await assert.rejects(analyzeDomain('not a real domain'), /Invalid domain input/);
+    await assert.rejects(analyzeDomain('127.0.0.1'), /Invalid domain input/);
+  });
+}
+
+// ------------------------------------------------------------------
+// lib/monitor.js — export surface (no live network in unit tests)
+// ------------------------------------------------------------------
+async function testMonitor() {
+  console.log('\n▶ lib/monitor.js: maintenance daemon');
+  await test('exports runMaintenanceCycle as a function', () => {
+    assert.strictEqual(typeof runMaintenanceCycle, 'function');
+  });
+}
+
+// ------------------------------------------------------------------
+async function main() {
+  console.log('=======================================================');
+  console.log('🧪 StackRadar Library Unit Test Suite');
+  console.log('=======================================================');
+  const start = Date.now();
+
+  await testDb();
+  await testSeo();
+  await testPayments();
+  await testSignatures();
+  await testProber();
+  await testMonitor();
+
+  console.log('\n=======================================================');
+  console.log('📊 FINAL SUMMARY');
+  console.log('=======================================================');
+  console.log(`Tests Passed: ${passed}  |  Failed: ${failed}`);
+  console.log(`Total Suite Time: ${((Date.now() - start) / 1000).toFixed(1)}s`);
+  if (failed > 0) {
+    console.log('\n--- Failures ---');
+    failures.forEach(f => console.log(`  ❌ ${f.name}: ${f.err.message}`));
+  }
+
+  // Cleanup temp DB sidecars
+  for (const suffix of ['', '-wal', '-shm']) {
+    try { fs.unlinkSync(TEST_DB + suffix); } catch (e) {}
+  }
+
+  console.log(failed === 0 ? '\n🎉 ALL LIB TESTS PASSED!' : `\n❌ ${failed} LIB TEST(S) FAILED`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main();

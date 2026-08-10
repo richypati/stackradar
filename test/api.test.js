@@ -1,0 +1,585 @@
+/**
+ * StackRadar Full API Integration Test Suite
+ *
+ * Boots the real Express server against an isolated temp DB and exercises
+ * every HTTP surface, including auth & quota edge cases:
+ *
+ *   1.  System stats & static pages
+ *   2.  API key provisioning (/api/v1/keys/generate)
+ *   3.  Key verification (/api/v1/keys/verify)
+ *   4.  Core analysis incl. auth paths   (/api/v1/analyze)
+ *   5.  Quota enforcement -> 429
+ *   6.  Batch analysis with 50-domain cap
+ *   7.  Reverse IP visitor identify + feed
+ *   8.  Competitor alerts track + list
+ *   9.  Dynamic SVG badge (+ fallback)
+ *   10. Webhook trigger endpoint
+ *   11. Stripe / free checkout session
+ *   12. Payment webhooks (LemonSqueezy + Stripe payloads)
+ *   13. SEO SSR: report, sitemap, robots, RSS
+ *   14. Rate limiting -> 429
+ *
+ * Usage:
+ *   node test/api.test.js
+ */
+const assert = require('assert');
+const os = require('os');
+const path = require('path');
+const fs = require('fs');
+const { spawn } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const TEST_PORT = Number(process.env.API_TEST_PORT) || 3189;
+const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
+const TEST_DB = path.join(os.tmpdir(), `stackradar-api-${process.pid}.db`);
+const Database = require('better-sqlite3');
+
+let serverProc = null;
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function log(msg) { console.log(msg); }
+
+function fail(name, message) {
+  throw new Error(`[${name}] ${message}`);
+}
+
+function test(name, fn) {
+  return Promise.resolve()
+    .then(fn)
+    .then(() => {
+      passed++;
+      log(`  ✓ ${name}`);
+    })
+    .catch((err) => {
+      failed++;
+      failures.push({ name, err });
+      log(`  ❌ ${name}: ${err.message}`);
+    });
+}
+
+// ------------------------------------------------------------------
+// Server lifecycle
+// ------------------------------------------------------------------
+async function startServer() {
+  log(`🚀 Booting API test server on port ${TEST_PORT}...`);
+  serverProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
+    cwd: ROOT,
+    env: { ...process.env, PORT: String(TEST_PORT), DB_PATH: TEST_DB },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  serverProc.stderr.on('data', d => process.stderr.write(`[server] ${d}`));
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${BASE_URL}/api/v1/system/stats`);
+      if (res.ok) return;
+    } catch (e) { /* not up yet */ }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  throw new Error('API test server did not become ready');
+}
+
+async function stopServer() {
+  if (serverProc) {
+    serverProc.kill('SIGTERM');
+    await new Promise(r => setTimeout(r, 500));
+    serverProc = null;
+  }
+  for (const suffix of ['', '-wal', '-shm']) {
+    try { fs.unlinkSync(TEST_DB + suffix); } catch (e) {}
+  }
+}
+
+const jpost = (url, body, headers = {}) =>
+  fetch(`${BASE_URL}${url}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body)
+  });
+
+async function provisionKey(tier = 'free') {
+  const res = await jpost('/api/v1/keys/generate', { email: `api_${Date.now()}@test.io`, tier });
+  const json = await res.json();
+  if (res.status !== 200 || !json.data?.key) throw new Error(`provisionKey failed: ${JSON.stringify(json)}`);
+  return json.data.key;
+}
+
+// ------------------------------------------------------------------
+// 1. System stats & static pages
+// ------------------------------------------------------------------
+async function testSystem() {
+  console.log('\n▶ 1. System stats & static pages');
+  await test('GET /api/v1/system/stats returns aggregates', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/system/stats`);
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.ok(Number.isInteger(json.data.totalKeys) && json.data.totalKeys >= 1);
+    for (const k of ['totalCached', 'totalRequests', 'avgLatencyMs']) {
+      assert.ok(Number.isFinite(json.data[k]), `stats should include ${k}`);
+    }
+  });
+
+  await test('static pages serve 200 HTML', async () => {
+    for (const p of ['/', '/dashboard.html', '/docs.html', '/batch.html', '/radar.html', '/alerts.html']) {
+      const res = await fetch(`${BASE_URL}${p}`);
+      assert.strictEqual(res.status, 200, `${p} should be 200`);
+      const ct = res.headers.get('content-type') || '';
+      assert.ok(ct.includes('text/html'), `${p} should be HTML (got ${ct})`);
+    }
+  });
+
+  await test('favicon.ico redirects to SVG favicon', async () => {
+    const res = await fetch(`${BASE_URL}/favicon.ico`, { redirect: 'manual' });
+    assert.ok([302, 301, 308].includes(res.status), 'favicon should redirect');
+  });
+}
+
+// ------------------------------------------------------------------
+// 2. API key provisioning
+// ------------------------------------------------------------------
+async function testKeyGeneration() {
+  console.log('\n▶ 2. API key provisioning (/api/v1/keys/generate)');
+  await test('provisions sr_live key for free tier', async () => {
+    const res = await jpost('/api/v1/keys/generate', { email: 'gen@test.io', tier: 'free' });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.ok(json.data.key.startsWith('sr_live_'));
+    assert.strictEqual(json.data.tier, 'free');
+    assert.strictEqual(json.data.quota, 250);
+  });
+
+  await test('applies tier quota map', async () => {
+    const res = await jpost('/api/v1/keys/generate', { email: 'genpro@test.io', tier: 'pro' });
+    const json = await res.json();
+    assert.strictEqual(json.data.quota, 100000);
+    assert.strictEqual(json.data.tier, 'pro');
+  });
+
+  await test('rejects missing / invalid email', async () => {
+    const noEmail = await jpost('/api/v1/keys/generate', {});
+    assert.strictEqual(noEmail.status, 400);
+    const badEmail = await jpost('/api/v1/keys/generate', { email: 'not-an-email' });
+    assert.strictEqual(badEmail.status, 400);
+  });
+}
+
+// ------------------------------------------------------------------
+// 3. Key verification
+// ------------------------------------------------------------------
+async function testKeyVerify() {
+  console.log('\n▶ 3. Key verification (/api/v1/keys/verify)');
+  await test('verifies a valid key', async () => {
+    const key = await provisionKey();
+    const res = await fetch(`${BASE_URL}/api/v1/keys/verify?key=${key}`);
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.strictEqual(json.data.key, key);
+  });
+
+  await test('returns 400 when key param missing', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/keys/verify`);
+    assert.strictEqual(res.status, 400);
+  });
+
+  await test('returns 404 for unknown key', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/keys/verify?key=sr_live_bogus_0000`);
+    assert.strictEqual(res.status, 404);
+  });
+}
+
+// ------------------------------------------------------------------
+// 4. Core analysis + auth paths
+// ------------------------------------------------------------------
+async function testAnalyze() {
+  console.log('\n▶ 4. Core analysis & auth paths (/api/v1/analyze)');
+  await test('sandbox fallback: no key still returns analysis', async () => {
+    const res = await jpost('/api/v1/analyze', { domain: 'vercel.com' });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.strictEqual(json.data.domain, 'vercel.com');
+    assert.ok(json.data.tech_stack !== undefined, 'analysis should include tech_stack');
+    assert.ok(json.data.security_audit?.grade, 'analysis should include a security grade');
+    assert.ok(json.data.estimated_monthly_spend.includes('/ mo'), 'analysis should include spend estimate');
+  });
+
+  await test('rejects missing domain field', async () => {
+    const res = await jpost('/api/v1/analyze', {});
+    assert.strictEqual(res.status, 400);
+  });
+
+  await test('returns 500 for structurally invalid domain', async () => {
+    const res = await jpost('/api/v1/analyze', { domain: 'not a real domain!!' });
+    assert.strictEqual(res.status, 500);
+  });
+
+  await test('rejects invalid API key with 401', async () => {
+    const res = await jpost('/api/v1/analyze', { domain: 'vercel.com' }, { 'x-api-key': 'sr_live_invalid_9999' });
+    assert.strictEqual(res.status, 401);
+    const json = await res.json();
+    assert.ok(json.error, '401 body should describe the error');
+  });
+
+  await test('authenticates via x-api-key header', async () => {
+    const key = await provisionKey('free');
+    const res = await jpost('/api/v1/analyze', { domain: 'github.com' }, { 'x-api-key': key });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.meta.key_tier, 'free');
+  });
+
+  await test('authenticates via Authorization Bearer header', async () => {
+    const key = await provisionKey('starter');
+    const res = await jpost('/api/v1/analyze', { domain: 'stripe.com' }, { Authorization: `Bearer ${key}` });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.meta.key_tier, 'starter');
+  });
+
+  await test('authenticates via query key param', async () => {
+    const key = await provisionKey('free');
+    const res = await jpost(`/api/v1/analyze?key=${key}`, { domain: 'shopify.com' });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.ok(json.success === true);
+  });
+
+  await test('sets RFC rate-limit headers on authenticated calls', async () => {
+    const key = await provisionKey('free');
+    const res = await jpost('/api/v1/analyze', { domain: 'notion.so' }, { 'x-api-key': key });
+    assert.ok(res.headers.get('x-ratelimit-limit') === '250', 'should expose monthly quota limit');
+    assert.ok(res.headers.get('x-ratelimit-remaining') !== null, 'should expose remaining quota');
+  });
+}
+
+// ------------------------------------------------------------------
+// 5. Quota enforcement
+// ------------------------------------------------------------------
+async function testQuota() {
+  console.log('\n▶ 5. Quota enforcement -> 429');
+  await test('exhausted quota returns 429 with usage details', async () => {
+    const key = await provisionKey('free');
+    // Drive usage to the quota directly in the shared DB (server runs WAL mode)
+    const conn = new Database(TEST_DB);
+    conn.prepare('UPDATE api_keys SET current_usage = monthly_quota WHERE key = ?').run(key);
+    conn.close();
+
+    const res = await jpost('/api/v1/analyze', { domain: 'vercel.com' }, { 'x-api-key': key });
+    assert.strictEqual(res.status, 429);
+    const json = await res.json();
+    assert.strictEqual(json.error, 'Quota Exceeded');
+    assert.strictEqual(json.usage, 250);
+    assert.strictEqual(json.quota, 250);
+  });
+}
+
+// ------------------------------------------------------------------
+// 6. Batch analysis
+// ------------------------------------------------------------------
+async function testBatch() {
+  console.log('\n▶ 6. Batch analysis (/api/v1/batch/analyze)');
+  await test('analyzes an array of domains', async () => {
+    const res = await jpost('/api/v1/batch/analyze', { domains: ['github.com', 'stripe.com'] });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.strictEqual(json.count, 2);
+    assert.ok(json.data.every(d => d.domain), 'every result should carry a domain');
+  });
+
+  await test('caps payload at 50 domains', async () => {
+    const domains = Array(60).fill('github.com');
+    const res = await jpost('/api/v1/batch/analyze', { domains });
+    const json = await res.json();
+    assert.strictEqual(json.count, 50, 'batch should be capped at 50');
+  });
+
+  await test('rejects empty / missing domain array', async () => {
+    const empty = await jpost('/api/v1/batch/analyze', { domains: [] });
+    assert.strictEqual(empty.status, 400);
+    const missing = await jpost('/api/v1/batch/analyze', {});
+    assert.strictEqual(missing.status, 400);
+  });
+}
+
+// ------------------------------------------------------------------
+// 7. Visitor identify + feed
+// ------------------------------------------------------------------
+async function testVisitors() {
+  console.log('\n▶ 7. Reverse IP visitor identify + feed');
+  await test('identifies a visitor and feeds it back', async () => {
+    const identify = await jpost('/api/v1/visitor/identify', { domain: 'stripe.com', path: '/pricing' });
+    assert.strictEqual(identify.status, 200);
+    const idJson = await identify.json();
+    assert.strictEqual(idJson.success, true);
+    assert.strictEqual(idJson.identified_domain, 'stripe.com');
+
+    const feed = await fetch(`${BASE_URL}/api/v1/visitor/feed`);
+    assert.strictEqual(feed.status, 200);
+    const feedJson = await feed.json();
+    assert.strictEqual(feedJson.success, true);
+    assert.ok(feedJson.count >= 1, 'feed should be non-empty after identify');
+    assert.ok(feedJson.data.some(v => v.domain === 'stripe.com'), 'feed should contain the identified visitor');
+  });
+
+  await test('identify falls back to $0 / mo on failure', async () => {
+    const res = await jpost('/api/v1/visitor/identify', { domain: '127.0.0.1' });
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.strictEqual(json.estimated_spend, '$0 / mo');
+  });
+}
+
+// ------------------------------------------------------------------
+// 8. Competitor alerts
+// ------------------------------------------------------------------
+async function testAlerts() {
+  console.log('\n▶ 8. Competitor alerts track + list');
+  await test('tracks and lists a competitor domain', async () => {
+    const track = await jpost('/api/v1/alerts/track', { domain: 'linear.app' });
+    assert.strictEqual(track.status, 200);
+    const tJson = await track.json();
+    assert.strictEqual(tJson.success, true);
+
+    const list = await fetch(`${BASE_URL}/api/v1/alerts/list`);
+    assert.strictEqual(list.status, 200);
+    const lJson = await list.json();
+    assert.ok(lJson.data.some(d => d.domain === 'linear.app'), 'tracked domain should appear in the list');
+  });
+
+  await test('rejects track request without domain', async () => {
+    const res = await jpost('/api/v1/alerts/track', {});
+    assert.strictEqual(res.status, 400);
+  });
+}
+
+// ------------------------------------------------------------------
+// 9. SVG badge
+// ------------------------------------------------------------------
+async function testBadge() {
+  console.log('\n▶ 9. Dynamic SVG trust badge');
+  await test('serves SVG for a valid domain', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/badge/vercel.com.svg`);
+    assert.strictEqual(res.status, 200);
+    assert.ok((res.headers.get('content-type') || '').includes('image/svg+xml'));
+    const body = await res.text();
+    assert.ok(body.trim().startsWith('<svg'), 'badge should be SVG markup');
+    assert.ok(body.includes('Grade'), 'badge should render a grade');
+  });
+
+  await test('falls back to a default SVG for invalid domains', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/badge/127.0.0.1.svg`);
+    assert.strictEqual(res.status, 200);
+    const body = await res.text();
+    assert.ok(body.trim().startsWith('<svg'), 'fallback should still be valid SVG');
+  });
+}
+
+// ------------------------------------------------------------------
+// 10. Webhook trigger
+// ------------------------------------------------------------------
+async function testWebhookTrigger() {
+  console.log('\n▶ 10. Webhook trigger endpoint (/api/v1/webhooks/trigger)');
+  await test('dispatches payload for a domain', async () => {
+    const res = await jpost('/api/v1/webhooks/trigger', {
+      webhook_url: 'http://127.0.0.1:9/unreachable-hook',
+      domain: 'stripe.com'
+    });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.strictEqual(json.data.domain, 'stripe.com');
+  });
+
+  await test('rejects request missing webhook_url or domain', async () => {
+    const res = await jpost('/api/v1/webhooks/trigger', {});
+    assert.strictEqual(res.status, 400);
+  });
+}
+
+// ------------------------------------------------------------------
+// 11. Checkout session
+// ------------------------------------------------------------------
+async function testCheckout() {
+  console.log('\n▶ 11. Checkout session (/api/v1/checkout/session)');
+  await test('free tier provisions a key without Stripe', async () => {
+    const res = await jpost('/api/v1/checkout/session', { email: 'free@checkout.io', tier: 'free' });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.free_tier, true);
+    assert.ok(json.key_provisioned.startsWith('sr_live_'));
+    assert.strictEqual(json.tier, 'free');
+  });
+
+  await test('rejects invalid email', async () => {
+    const res = await jpost('/api/v1/checkout/session', { email: 'bad-email', tier: 'starter' });
+    assert.strictEqual(res.status, 400);
+  });
+
+  await test('paid tier returns session url when configured, else 500', async () => {
+    const res = await jpost('/api/v1/checkout/session', { email: 'paid@checkout.io', tier: 'starter' });
+    if (process.env.STRIPE_SECRET_KEY) {
+      const json = await res.json();
+      assert.strictEqual(json.success, true);
+      assert.ok(json.stripe_url.includes('stripe.com'), 'should return a stripe checkout url');
+    } else {
+      assert.strictEqual(res.status, 500, 'paid tier should fail when no STRIPE_SECRET_KEY is configured');
+    }
+  });
+}
+
+// ------------------------------------------------------------------
+// 12. Payment webhooks
+// ------------------------------------------------------------------
+async function testPaymentWebhooks() {
+  console.log('\n▶ 12. Payment webhooks (/api/webhooks/checkout)');
+  await test('LemonSqueezy payload provisions a starter key', async () => {
+    const res = await jpost('/api/webhooks/checkout', {
+      event_name: 'order_created',
+      data: { attributes: { user_email: 'ls@webhook.io' } },
+      meta: {}
+    });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.strictEqual(json.email, 'ls@webhook.io');
+    assert.strictEqual(json.tier, 'starter');
+    assert.ok(json.key_provisioned.startsWith('sr_live_'));
+  });
+
+  await test('Stripe payload provisions a pro key via plan_tier', async () => {
+    const res = await jpost('/api/webhooks/checkout', {
+      customer_email: 'stripe@webhook.io',
+      plan_tier: 'pro'
+    });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.email, 'stripe@webhook.io');
+    assert.strictEqual(json.tier, 'pro');
+  });
+
+  await test('unknown customer falls back to placeholder email', async () => {
+    const res = await jpost('/api/webhooks/checkout', {});
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.strictEqual(json.email, 'customer@example.com');
+  });
+}
+
+// ------------------------------------------------------------------
+// 13. SEO SSR endpoints
+// ------------------------------------------------------------------
+async function testSeoEndpoints() {
+  console.log('\n▶ 13. SEO SSR: report, sitemap, robots, RSS');
+  await test('GET /report/:domain renders a full report', async () => {
+    const res = await fetch(`${BASE_URL}/report/vercel.com`);
+    assert.strictEqual(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('StackRadar'), 'report should be branded');
+    assert.ok(html.includes('vercel.com'), 'report should mention the domain');
+    assert.ok(!html.includes('Report Generation Error'), 'report should not render an error');
+  });
+
+  await test('GET /report/:domain renders error page for invalid domain', async () => {
+    const res = await fetch(`${BASE_URL}/report/127.0.0.1`);
+    assert.strictEqual(res.status, 500);
+    const html = await res.text();
+    assert.ok(html.includes('Report Generation Error'), 'error report should render the error state');
+  });
+
+  await test('GET /sitemap.xml returns a valid urlset', async () => {
+    const res = await fetch(`${BASE_URL}/sitemap.xml`);
+    assert.strictEqual(res.status, 200);
+    assert.ok((res.headers.get('content-type') || '').includes('application/xml'));
+    const xml = await res.text();
+    assert.ok(xml.includes('<?xml'), 'sitemap should be XML');
+    assert.ok(xml.includes('<urlset'), 'sitemap should declare a urlset');
+    assert.ok(xml.includes('/report/stripe.com'), 'sitemap should list report pages');
+  });
+
+  await test('GET /robots.txt references the sitemap', async () => {
+    const res = await fetch(`${BASE_URL}/robots.txt`);
+    assert.strictEqual(res.status, 200);
+    const txt = await res.text();
+    assert.ok(txt.includes('Sitemap: '), 'robots.txt should list the sitemap');
+  });
+
+  await test('GET /feed.xml returns an RSS feed', async () => {
+    const res = await fetch(`${BASE_URL}/feed.xml`);
+    assert.strictEqual(res.status, 200);
+    const rss = await res.text();
+    assert.ok(rss.includes('<rss version="2.0">'), 'feed should be RSS 2.0');
+    assert.ok(rss.includes('/report/'), 'feed should include report links');
+  });
+}
+
+// ------------------------------------------------------------------
+// 14. Rate limiting
+// ------------------------------------------------------------------
+async function testRateLimit() {
+  console.log('\n▶ 14. Rate limiting -> 429');
+  await test('rejects requests beyond the 60/min window', async () => {
+    let saw429 = false;
+    for (let i = 0; i < 61; i++) {
+      const res = await jpost('/api/v1/keys/generate', { email: `rl_${i}@test.io` });
+      if (res.status === 429) {
+        saw429 = true;
+        const json = await res.json();
+        assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+        break;
+      }
+    }
+    assert.ok(saw429, 'expected at least one 429 after flooding the rate-limited endpoint');
+  });
+}
+
+// ------------------------------------------------------------------
+async function main() {
+  log('=======================================================');
+  log('🕵️  StackRadar Full API Integration Test Suite');
+  log('=======================================================');
+  const start = Date.now();
+
+  await startServer();
+  try {
+    await testSystem();
+    await testKeyGeneration();
+    await testKeyVerify();
+    await testAnalyze();
+    await testQuota();
+    await testBatch();
+    await testVisitors();
+    await testAlerts();
+    await testBadge();
+    await testWebhookTrigger();
+    await testCheckout();
+    await testPaymentWebhooks();
+    await testSeoEndpoints();
+    await testRateLimit();
+  } finally {
+    await stopServer();
+  }
+
+  log('\n=======================================================');
+  log('📊 FINAL SUMMARY');
+  log('=======================================================');
+  log(`Tests Passed: ${passed}  |  Failed: ${failed}`);
+  log(`Total Suite Time: ${((Date.now() - start) / 1000).toFixed(1)}s`);
+  if (failed > 0) {
+    log('\n--- Failures ---');
+    failures.forEach(f => log(`  ❌ ${f.name}: ${f.err.message}`));
+  }
+  log(failed === 0 ? '\n🎉 ALL API TESTS PASSED!' : `\n❌ ${failed} API TEST(S) FAILED`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch(async err => {
+  console.error('❌ API Suite crashed:', err);
+  await stopServer();
+  process.exit(1);
+});
