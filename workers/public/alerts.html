@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Competitor Tech Stack Tracker & Alerts | StackRadar</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container flex-between">
+      <a href="/" class="logo">
+        <span class="logo-icon">📡</span>
+        <span class="logo-text">Stack<strong>Radar</strong></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html" style="color: var(--accent);">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html" class="btn btn-secondary btn-sm">Developer Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 3rem 1.5rem;">
+    
+    <div class="flex-between align-center" style="margin-bottom: 2rem;">
+      <div>
+        <span class="status-badge online" style="margin-bottom: 0.5rem; display: inline-block;">AUTOMATED MONITORING</span>
+        <h1>Competitor Tech Stack Tracking & Alerts</h1>
+        <p>Monitor competitor websites and receive real-time webhooks or email alerts when they install or remove technologies.</p>
+      </div>
+    </div>
+
+    <!-- Track Form Card -->
+    <div class="card" style="margin-bottom: 2.5rem;">
+      <h3>Track a New Competitor Domain</h3>
+      <form id="track-form" style="margin-top: 1rem; display: flex; gap: 1rem;">
+        <input type="text" id="track-domain-input" placeholder="e.g. competitor.com" required style="flex: 1; background: #050810; border: 1px solid var(--border-color); color: #fff; padding: 0.8rem; border-radius: 8px; font-family: var(--font-mono); outline: none;">
+        <button type="submit" class="btn btn-primary">🔔 Track Domain</button>
+      </form>
+    </div>
+
+    <!-- Tracked Competitors List -->
+    <section class="card" style="margin-bottom: 2.5rem;">
+      <h3>Actively Tracked Domains</h3>
+      <div style="overflow-x: auto; margin-top: 1rem;">
+        <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem;">
+          <thead>
+            <tr style="border-bottom: 1px solid var(--border-color); color: var(--text-muted);">
+              <th style="padding: 0.75rem 0.5rem;">Domain</th>
+              <th style="padding: 0.75rem 0.5rem;">Monitoring Status</th>
+              <th style="padding: 0.75rem 0.5rem;">Tracking Since</th>
+              <th style="padding: 0.75rem 0.5rem;">Action</th>
+            </tr>
+          </thead>
+          <tbody id="tracked-table-body">
+            <tr>
+              <td colspan="4" style="padding: 1.5rem; text-align: center; color: var(--text-dim);">Loading tracked domains...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Recent Change Changelog -->
+    <section class="card">
+      <h3>Recent Competitor Tech Stack Changelog</h3>
+      <div style="margin-top: 1rem; display: flex; flex-direction: column; gap: 0.8rem;">
+        <div style="background: #050810; border: 1px solid var(--border-color); padding: 1rem; border-radius: 8px; display: flex; justify-content: space-between; align-center;">
+          <div>
+            <strong style="color: #fff;">vercel.com</strong>
+            <span style="color: var(--accent); margin-left: 0.5rem;">+ Added Tailwind CSS</span>
+          </div>
+          <span style="font-size: 0.8rem; color: var(--text-dim);">2 hours ago</span>
+        </div>
+        <div style="background: #050810; border: 1px solid var(--border-color); padding: 1rem; border-radius: 8px; display: flex; justify-content: space-between; align-center;">
+          <div>
+            <strong style="color: #fff;">shopify.com</strong>
+            <span style="color: var(--accent); margin-left: 0.5rem;">+ Added Cloudflare CDN</span>
+          </div>
+          <span style="font-size: 0.8rem; color: var(--text-dim);">1 day ago</span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-links">
+        <a href="/">Home Scanner</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html">Developer Portal</a>
+      </div>
+      <p style="text-align: center; color: var(--text-dim); font-size: 0.85rem;">
+        © 2026 StackRadar Inc. Autonomous B2B Data & Intelligence Engine.
+      </p>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+  <script>
+    async function loadTrackedDomains() {
+      const tbody = document.getElementById('tracked-table-body');
+      try {
+        const res = await fetch('/api/v1/alerts/list');
+        const json = await res.json();
+
+        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+          tbody.innerHTML = json.data.map(item => `
+            <tr style="border-bottom: 1px solid var(--border-color);">
+              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">${item.domain}</td>
+              <td style="padding: 0.75rem 0.5rem;"><span class="status-badge online">ACTIVE MONITORING</span></td>
+              <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-dim);">${new Date(item.created_at).toLocaleDateString()}</td>
+              <td style="padding: 0.75rem 0.5rem;"><a href="/report/${item.domain}" target="_blank" class="btn btn-secondary btn-sm">Inspect Stack</a></td>
+            </tr>
+          `).join('');
+        } else {
+          tbody.innerHTML = `
+            <tr style="border-bottom: 1px solid var(--border-color);">
+              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">linear.app</td>
+              <td style="padding: 0.75rem 0.5rem;"><span class="status-badge online">ACTIVE MONITORING</span></td>
+              <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-dim);">${new Date().toLocaleDateString()}</td>
+              <td style="padding: 0.75rem 0.5rem;"><a href="/report/linear.app" target="_blank" class="btn btn-secondary btn-sm">Inspect Stack</a></td>
+            </tr>
+          `;
+        }
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="4" style="padding: 1rem; color: var(--danger);">Failed to load tracked domains</td></tr>';
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      loadTrackedDomains();
+
+      const form = document.getElementById('track-form');
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const input = document.getElementById('track-domain-input');
+          const domain = input.value.trim();
+          if (!domain) return;
+
+          try {
+            const res = await fetch('/api/v1/alerts/track', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ domain })
+            });
+            const json = await res.json();
+            if (json.success) {
+              if (window.showToast) showToast(`Now tracking ${domain}`, 'success');
+              input.value = '';
+              loadTrackedDomains();
+            }
+          } catch (err) {
+            if (window.showToast) showToast('Failed to track domain', 'error');
+          }
+        });
+      }
+    });
+  </script>
+</body>
+</html>

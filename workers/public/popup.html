@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body {
+      width: 320px;
+      padding: 1rem;
+      background: #090d16;
+      color: #fff;
+      font-family: system-ui, sans-serif;
+      margin: 0;
+    }
+    .header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #1e293b; padding-bottom: 0.6rem; margin-bottom: 0.8rem; }
+    .logo { font-weight: 800; font-size: 1rem; color: #10b981; }
+    .domain-title { font-size: 1.1rem; font-weight: 700; word-break: break-all; }
+    .badge { display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700; background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid #10b981; margin-top: 0.4rem; }
+    .tech-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.8rem; }
+    .tech-tag { background: #121a2b; border: 1px solid #1e293b; padding: 0.3rem 0.6rem; border-radius: 4px; font-size: 0.8rem; color: #38bdf8; }
+    .btn { display: block; width: 100%; text-align: center; background: #8b5cf6; color: #fff; text-decoration: none; padding: 0.6rem 0; border-radius: 6px; font-size: 0.85rem; font-weight: 700; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="logo">📡 StackRadar</div>
+    <span id="ext-status" style="font-size: 0.75rem; color: #94a3b8;">Inspecting...</span>
+  </div>
+
+  <div class="domain-title" id="ext-domain">current-site.com</div>
+  <div id="ext-grade-badge" class="badge">Grade A+ (100/100)</div>
+
+  <div style="margin-top: 1rem;">
+    <div style="font-size: 0.8rem; color: #94a3b8; font-weight: 600;">Detected Technologies:</div>
+    <div class="tech-list" id="ext-tech-list">
+      <span class="tech-tag">Inspecting client-side fingerprints...</span>
+    </div>
+  </div>
+
+  <a href="https://hopeful-chandrasekhar.vercel.app/dashboard.html" target="_blank" class="btn">Open StackRadar Dashboard →</a>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab || !tab.url) return;
+
+        const url = new URL(tab.url);
+        const domain = url.hostname.replace(/^www\./, '');
+        document.getElementById('ext-domain').textContent = domain;
+
+        const res = await fetch(`https://hopeful-chandrasekhar.vercel.app/api/v1/analyze`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ domain })
+        });
+        const json = await res.json();
+
+        if (json.success && json.data) {
+          const data = json.data;
+          document.getElementById('ext-status').textContent = `${data.response_time_ms}ms`;
+          document.getElementById('ext-grade-badge').textContent = `Security Grade ${data.security_audit.grade}`;
+          
+          const techList = document.getElementById('ext-tech-list');
+          if (data.tech_stack.length > 0) {
+            techList.innerHTML = data.tech_stack.map(t => `<span class="tech-tag">⚡ ${t.name}</span>`).join('');
+          } else {
+            techList.innerHTML = '<span style="font-size:0.8rem; color:#64748b;">No public framework detected</span>';
+          }
+        }
+      } catch (err) {
+        document.getElementById('ext-status').textContent = 'Offline';
+      }
+    });
+  </script>
+</body>
+</html>

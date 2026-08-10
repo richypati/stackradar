@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>API Documentation & Code SDKs | StackRadar</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container flex-between">
+      <a href="/" class="logo">
+        <span class="logo-icon">📡</span>
+        <span class="logo-text">Stack<strong>Radar</strong></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/docs.html" style="color: var(--accent);">API Docs</a>
+        <a href="/dashboard.html" class="btn btn-secondary btn-sm">Developer Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 3rem 1.5rem;">
+    
+    <div style="margin-bottom: 3rem;">
+      <span class="status-badge online" style="margin-bottom: 0.5rem; display: inline-block;">v1 REST API</span>
+      <h1>Developer API Documentation & Code Snippets</h1>
+      <p>Integrate real-time domain tech stack detection, SSL audits, and security benchmarking into your applications.</p>
+    </div>
+
+    <!-- Base URL & Authentication -->
+    <div class="grid grid-2" style="margin-bottom: 2.5rem;">
+      <div class="card">
+        <h3>Base API URL</h3>
+        <p style="font-size: 0.9rem; margin: 0.5rem 0;">All request endpoints require HTTPS encryption:</p>
+        <pre class="code-block" style="margin-top: 0;">https://hopeful-chandrasekhar.vercel.app/api/v1</pre>
+      </div>
+
+      <div class="card">
+        <h3>Authentication Header</h3>
+        <p style="font-size: 0.9rem; margin: 0.5rem 0;">Pass your key via standard Bearer token header:</p>
+        <pre class="code-block" style="margin-top: 0;">Authorization: Bearer sr_live_YOUR_KEY_HERE</pre>
+      </div>
+    </div>
+
+    <!-- Code SDK Tabs -->
+    <section class="card" style="margin-bottom: 2.5rem;">
+      <h2>Client Code Generators</h2>
+      <p style="margin-bottom: 1.2rem;">Copy-paste ready-to-run code snippets for your preferred language or framework:</p>
+
+      <!-- Language Selectors -->
+      <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border-color); padding-bottom: 0.8rem;">
+        <button onclick="switchDocTab('curl')" id="tab-curl" class="btn btn-secondary btn-sm" style="border-color: var(--accent); color: var(--accent);">cURL</button>
+        <button onclick="switchDocTab('js')" id="tab-js" class="btn btn-secondary btn-sm">Node.js (Fetch)</button>
+        <button onclick="switchDocTab('py')" id="tab-py" class="btn btn-secondary btn-sm">Python (Requests)</button>
+        <button onclick="switchDocTab('go')" id="tab-go" class="btn btn-secondary btn-sm">Go</button>
+        <button onclick="switchDocTab('php')" id="tab-php" class="btn btn-secondary btn-sm">PHP</button>
+      </div>
+
+      <!-- Tab Contents -->
+      <pre id="code-curl" class="code-block">
+curl -X POST https://hopeful-chandrasekhar.vercel.app/api/v1/analyze \
+  -H "Authorization: Bearer sr_live_YOUR_KEY_HERE" \
+  -H "Content-Type: application/json" \
+  -d '{"domain": "stripe.com", "force": false}'</pre>
+
+      <pre id="code-js" class="code-block" style="display: none;">
+const response = await fetch('https://hopeful-chandrasekhar.vercel.app/api/v1/analyze', {
+  method: 'POST',
+  headers: {
+    'Authorization': 'Bearer sr_live_YOUR_KEY_HERE',
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({ domain: 'stripe.com', force: false })
+});
+const data = await response.json();
+console.log(data);</pre>
+
+      <pre id="code-py" class="code-block" style="display: none;">
+import requests
+
+headers = {
+    "Authorization": "Bearer sr_live_YOUR_KEY_HERE",
+    "Content-Type": "application/json"
+}
+payload = {"domain": "stripe.com", "force": False}
+
+res = requests.post("https://hopeful-chandrasekhar.vercel.app/api/v1/analyze", json=payload, headers=headers)
+print(res.json())</pre>
+
+      <pre id="code-go" class="code-block" style="display: none;">
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net/http"
+)
+
+func main() {
+	url := "https://hopeful-chandrasekhar.vercel.app/api/v1/analyze"
+	var jsonStr = []byte(`{"domain":"stripe.com"}`)
+	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(jsonStr))
+	req.Header.Set("Authorization", "Bearer sr_live_YOUR_KEY_HERE")
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil { panic(err) }
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	fmt.Println(string(body))
+}</pre>
+
+      <pre id="code-php" class="code-block" style="display: none;">
+&lt;?php
+$ch = curl_init('https://hopeful-chandrasekhar.vercel.app/api/v1/analyze');
+curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+curl_setopt($ch, CURLOPT_HTTPHEADER, [
+  'Authorization: Bearer sr_live_YOUR_KEY_HERE',
+  'Content-Type: application/json'
+]);
+curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['domain' => 'stripe.com']));
+$response = curl_exec($ch);
+curl_close($ch);
+echo $response;</pre>
+    </section>
+
+    <!-- Embeddable SVG Badge Engine Docs -->
+    <section class="card">
+      <h2>Embeddable Security Trust Badge API</h2>
+      <p style="margin-bottom: 1.2rem;">Embed live dynamic security badges on any website footer or README:</p>
+
+      <div style="margin-bottom: 1rem;">
+        <label style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 0.4rem;">HTML Embed Snippet</label>
+        <pre class="code-block" style="margin-top: 0;">&lt;a href="https://hopeful-chandrasekhar.vercel.app/report/yourdomain.com" target="_blank"&gt;
+  &lt;img src="https://hopeful-chandrasekhar.vercel.app/api/v1/badge/yourdomain.com.svg" alt="StackRadar Verified" /&gt;
+&lt;/a&gt;</pre>
+      </div>
+
+      <div>
+        <label style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 0.4rem;">Live Dynamic Preview</label>
+        <div style="background: #050810; padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+          <img src="/api/v1/badge/vercel.com.svg" alt="StackRadar Badge Preview">
+        </div>
+      </div>
+    </section>
+
+    <!-- CRM Webhooks Docs -->
+    <section class="card" style="margin-top: 2.5rem;">
+      <h2>Zapier, Make & HubSpot CRM Webhook Triggers</h2>
+      <p style="margin-bottom: 1.2rem;">Push real-time tech stack enrichment directly into your CRM or automation workflows:</p>
+
+      <div>
+        <label style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 0.4rem;">POST /api/v1/webhooks/trigger Request Payload</label>
+        <pre class="code-block" style="margin-top: 0;">curl -X POST https://hopeful-chandrasekhar.vercel.app/api/v1/webhooks/trigger \
+  -H "Authorization: Bearer sr_live_YOUR_KEY_HERE" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "webhook_url": "https://hooks.zapier.com/hooks/catch/12345/abcde",
+    "domain": "vercel.com"
+  }'</pre>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-links">
+        <a href="/">Home Scanner</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html">Developer Portal</a>
+      </div>
+      <p style="text-align: center; color: var(--text-dim); font-size: 0.85rem;">
+        © 2026 StackRadar Inc. Autonomous B2B Data & Intelligence Engine.
+      </p>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+  <script>
+    function switchDocTab(tab) {
+      ['curl', 'js', 'py', 'go', 'php'].forEach(t => {
+        document.getElementById(`code-${t}`).style.display = t === tab ? 'block' : 'none';
+        const btn = document.getElementById(`tab-${t}`);
+        if (btn) {
+          btn.style.borderColor = t === tab ? 'var(--accent)' : '';
+          btn.style.color = t === tab ? 'var(--accent)' : '';
+        }
+      });
+    }
+  </script>
+</body>
+</html>
