@@ -19,6 +19,7 @@
 - Retired files (not ported): `lib/monitor.js`, `scripts/prod_cron.js`, `scripts/maintenance_worker.js`, `scripts/batch_scan_top1000.js`, `render.yaml`, `Dockerfile`, `vercel.json`, `server.js`.
 - The repo's existing `npm test` (`node test/app.test.js && node scripts/full_e2e_suite.js`) stays untouched; the Workers project has its own `npm test` inside `workers/`.
 - TypeScript strict mode is ON in the Workers project.
+- **Node floor note (amended):** the repo tests run on Node 18.x/20.x, but the `wrangler` CLI requires Node ≥22 (resolved `wrangler@4.x` declares `engines.node >=22`). The Workers `npm test` (vitest-pool-workers, embedded wrangler 4.35) remains Node 18-compatible; `wrangler dev`/`deploy`/`db:` commands require Node 20 or 22.
 
 ---
 
@@ -52,6 +53,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.8.0",
+    "@cloudflare/workers-types": "^5.20260801.1",
     "typescript": "^5.5.0",
     "vitest": "^2.0.0",
     "wrangler": "^4.0.0"
