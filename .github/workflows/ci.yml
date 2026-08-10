@@ -32,9 +32,6 @@ jobs:
     - name: Run Automated Security & Unit Tests
       run: npm test
 
-    - name: Verify Vercel Output Build Configuration
-      run: npx vercel build --token ${{ secrets.VERCEL_TOKEN }} || true
-
   production-smoke:
     name: Production E2E Smoke Test
     runs-on: ubuntu-latest
