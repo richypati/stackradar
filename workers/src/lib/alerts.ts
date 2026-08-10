@@ -17,11 +17,12 @@ export async function checkTrackedDomainForChanges(
   domain: string
 ): Promise<{ changed: boolean; added: string[]; removed: string[] }> {
   const prevRaw = await getTrackedSnapshot(env, email, domain);
+  const hasBaseline = prevRaw !== null;
   const prev: string[] = prevRaw ? (JSON.parse(prevRaw) as string[]) : [];
   const analysis = await analyzeDomain(env, domain, true);
   const next = analysis.tech_stack.map(t => t.name);
   const { added, removed } = diffStacks(prev, next);
-  const changed = added.length > 0 || removed.length > 0;
+  const changed = hasBaseline && (added.length > 0 || removed.length > 0);
   await setTrackedSnapshot(env, email, domain, JSON.stringify(next));
   if (changed) {
     await logStackChange(env, email, domain, added, removed);

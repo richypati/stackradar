@@ -263,7 +263,6 @@ export interface KeyUsageRow {
 export interface RequestLogRow {
   id: number;
   domain: string;
-  api_key: string | null;
   response_time_ms: number;
   status_code: number;
   created_at: string;
@@ -285,13 +284,15 @@ export interface WebhookLogRow {
 
 export async function getKeyUsage(env: Env): Promise<KeyUsageRow[]> {
   const res = await env.DB.prepare(
-    "SELECT key, user_email, tier, current_usage, monthly_quota FROM api_keys ORDER BY current_usage DESC LIMIT 50"
+    "SELECT substr(key, 1, 12) || '…' as key, user_email, tier, current_usage, monthly_quota FROM api_keys ORDER BY current_usage DESC LIMIT 50"
   ).all();
   return res.results as unknown as KeyUsageRow[];
 }
 
 export async function getRecentRequests(env: Env, limit = 50): Promise<RequestLogRow[]> {
-  const res = await env.DB.prepare("SELECT * FROM request_logs ORDER BY created_at DESC LIMIT ?")
+  const res = await env.DB.prepare(
+    "SELECT id, domain, response_time_ms, status_code, created_at FROM request_logs ORDER BY created_at DESC LIMIT ?"
+  )
     .bind(limit)
     .all();
   return res.results as unknown as RequestLogRow[];
