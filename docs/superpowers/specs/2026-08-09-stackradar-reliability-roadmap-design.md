@@ -46,13 +46,15 @@ The product works, but a review found structural and honesty gaps. This roadmap 
 
 **Goal:** Nothing shipped is broken or misleading.
 
-- Remove `contact_emails` generation from `lib/prober.js`; strip from `index.html`, `batch.html` CSV columns, `lib/seo.js` report template, and `docs.html`.
-- Update all dead URLs to the real Render deployment URL; make the base URL configurable where practical.
-- Fix README/CHANGELOG: accurate signature count (37, or expand — see Phase 3), correct version badge, updated value props.
-- Delete `scripts/e2e_test.js`; keep only `scripts/full_e2e_suite.js`.
-- Fix `public/radar.js` tracker to post to the real URL so the visitor feed receives data.
-- Update `test/app.test.js` if it references removed fields.
-- **Exit criteria:** no references to the dead URL or `contact_emails` in code/docs; unit + E2E suites green; radar feed shows live identified traffic in production.
+> **Scope note (2026-08-10):** After the Cloudflare migration (v6.0.0), Phase 2 targets the Workers codebase (`workers/`), not the retired Express files. The Express `lib/prober.js`, `lib/db.js`, `server.js`, and `public/` are superseded; the canonical code lives in `workers/src/lib/` and `workers/public/`. The `workers.dev` deployment URL is `https://stackradar.stackradarapp.workers.dev`.
+
+- Remove the fake `contact_emails` generation from `workers/src/lib/prober.ts` (roles like `cto@domain.com` are guesses); strip the Decision-Maker Contact Finder card from `workers/public/index.html` and the `contactsHTML` rendering from `workers/public/app.js`. Replace the value prop with "tech stack + spend + security grade."
+- Remove `contact_emails` references in any tests and the `contact_emails` type field in `prober.ts`.
+- Update dead URLs: already done in `workers/public/` (radar.js tracker, docs snippets, popup) to point at the workers.dev URL. Confirm zero remaining `vercel.app`/`master-2-liard` references in `workers/`.
+- Fix README/CHANGELOG: accurate signature count (38, or expand — see Phase 3), correct version badge, updated value props (no "contact finder"), reflect Cloudflare deployment.
+- Delete `scripts/e2e_test.js` (broken `require('puppeteer')`, superseded by `full_e2e_suite.js`); keep only `full_e2e_suite.js`.
+- Confirm the repo-root unit tests (`test/app.test.js`) don't reference removed fields (they don't test prober's contacts).
+- **Exit criteria:** no references to `contact_emails` or the dead URLs in code/docs; repo `npm test` + `workers npm test` green; E2E (10/10) green against the live workers.dev deployment; radar feed shows live identified traffic in production.
 
 ## Phase 3 — Growth
 
