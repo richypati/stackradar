@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Move StackRadar to Render with a persistent SQLite disk so radar, alerts, keys, and cache survive restarts, and wire Stripe env + cron jobs + a production E2E smoke test.
+**Goal:** Move StackRadar to Render with a persistent SQLite disk so radar, alerts, keys, and cache survive restarts, and wire Stripe env + a background maintenance worker + a production E2E smoke test.
 
-**Architecture:** The app is already a self-contained Express + SQLite unit. We (1) make the DB path Render-aware and covered by unit tests, (2) update `render.yaml` to add the persistent disk, `DB_PATH`, Stripe env, health check, and two cron jobs (`lib/monitor.js` 30-min, `scripts/prod_cron.js` 60-min), (3) add a manually-triggered GitHub Actions job that runs the full E2E suite against the live production URL, and (4) stop tracking `stackradar.db` in git.
+**Architecture:** The app is already a self-contained Express + SQLite unit. We (1) make the DB path Render-aware and covered by unit tests, (2) update `render.yaml` to add the persistent disk, `DB_PATH`, Stripe env, health check, and a `type: worker` maintenance service (`scripts/maintenance_worker.js` running the 30-min monitor and 60-min prod-cron loops), (3) add a manually-triggered GitHub Actions job that runs the full E2E suite against the live production URL, and (4) stop tracking `stackradar.db` in git.
 
 **Tech Stack:** Node.js 18/20, Express, better-sqlite3, Puppeteer, Render Blueprint (`render.yaml`), GitHub Actions.
 
@@ -13,7 +13,7 @@
 - Node.js version floor: 18.x (CI matrix runs 18.x and 20.x — code must run on both).
 - DB path resolution order: explicit `DB_PATH` env > Vercel (`/tmp/stackradar.db`) > Render (`/var/data/stackradar.db`) > local default (`../stackradar.db`).
 - `render.yaml` uses `env: node` and `npm install` (existing convention — do not switch to runtime spec or `npm ci`).
-- Cron schedules: monitor every 30 min (`*/30 * * * *`), prod cron every 60 min (`0 * * * *`).
+- Worker intervals: monitor cycle every 30 min, prod-cron cycle every 60 min (both as `setInterval` loops in `scripts/maintenance_worker.js` on a Render `type: worker` service).
 - All secrets (Stripe keys) use `sync: false` in `render.yaml` so no real values are committed.
 - `npm test` must remain `node test/app.test.js && node scripts/full_e2e_suite.js` — do not change the top-level test command.
 - Do not modify `lib/prober.js`, `lib/signatures.js`, `public/*` UI, or `scripts/full_e2e_suite.js` test logic in this phase.
@@ -95,7 +95,7 @@ git commit -m "feat: Render-aware persistent DB path with unit tests"
 
 **Interfaces:**
 - Consumes: `resolveDbPath` from Task 1 (sets `DB_PATH`).
-- Produces: a `render.yaml` that provisions the persistent disk and Stripe secrets; Task 3 adds cron jobs to the same file.
+- Produces: a `render.yaml` that provisions the persistent disk and Stripe secrets; Task 3 adds the worker service to the same file.
 
 - [ ] **Step 1: Write the updated `render.yaml`**
 
@@ -151,37 +151,70 @@ git commit -m "feat: Render Blueprint with persistent disk, DB_PATH, and Stripe 
 
 ---
 
-### Task 3: Render cron jobs for maintenance daemon
+### Task 3: Render background maintenance worker service
 
 **Files:**
+- Create: `scripts/maintenance_worker.js`
 - Modify: `render.yaml:1-15`
 
 **Interfaces:**
-- Consumes: `lib/monitor.js` (`runMaintenanceCycle`) and `scripts/prod_cron.js` (`prodCronLoop`) — both already exist and are callable via `node lib/monitor.js` and `node scripts/prod_cron.js`.
-- Produces: two Render cron services sharing the same `stackradar-db` disk mount.
+- Consumes: `lib/monitor.js` (`runMaintenanceCycle`) and `scripts/prod_cron.js` (`prodCronLoop`).
+- Produces: a Render `type: worker` background service named `stackradar-maintenance` that mounts the shared `stackradar-db` disk and runs a long-lived process executing both maintenance loops (30-min monitor cycle + 60-min prod-cron cycle) with the same `DB_PATH` as the web service.
 
-- [ ] **Step 1: Append cron jobs to `render.yaml`**
+> **Note (design amendment):** Render does not support persistent disks on `type: cron` jobs, and the maintenance scripts run a `setInterval` loop that never exits. A `type: worker` background service is the correct mechanism: it can mount the shared disk and run a long-lived process. This amends the earlier cron-based design per human decision.
 
-Append to the end of the file (both jobs mount the same persistent disk):
+- [ ] **Step 1: Create `scripts/maintenance_worker.js`**
+
+```js
+/**
+ * StackRadar Render Background Maintenance Worker
+ * Long-lived process for Render `type: worker` service. Runs the 30-min
+ * cache/maintenance cycle and the 60-min prod-cron (maintenance + batch
+ * pre-indexing) loops on the same persistent disk as the web service.
+ */
+
+const { runMaintenanceCycle } = require('../lib/monitor');
+const { prodCronLoop } = require('./prod_cron');
+
+const MONITOR_INTERVAL_MS = 30 * 60 * 1000;
+const PROD_CRON_INTERVAL_MS = 60 * 60 * 1000;
+
+console.log('[Maintenance Worker] ⚡ Starting background maintenance loops (30m + 60m).');
+
+runMaintenanceCycle().catch(err => {
+  console.error('[Maintenance Worker] ⚠️ Initial maintenance cycle error:', err.message);
+});
+
+prodCronLoop().catch(err => {
+  console.error('[Maintenance Worker] ⚠️ Initial prod-cron error:', err.message);
+});
+
+setInterval(() => {
+  runMaintenanceCycle().catch(err => {
+    console.error('[Maintenance Worker] ⚠️ Maintenance cycle error:', err.message);
+  });
+}, MONITOR_INTERVAL_MS);
+
+setInterval(() => {
+  prodCronLoop().catch(err => {
+    console.error('[Maintenance Worker] ⚠️ Prod-cron loop error:', err.message);
+  });
+}, PROD_CRON_INTERVAL_MS);
+```
+
+- [ ] **Step 2: Replace the cron jobs in `render.yaml` with the worker service**
+
+Replace the two `type: cron` blocks with a single worker service appended after the web service:
 
 ```yaml
-  - type: cron
-    name: stackradar-monitor
-    schedule: "*/30 * * * *"
-    startCommand: node lib/monitor.js
+  - type: worker
+    name: stackradar-maintenance
+    env: node
+    buildCommand: npm install
+    startCommand: node scripts/maintenance_worker.js
     envVars:
-      - key: DB_PATH
-        value: /var/data/stackradar.db
-    disk:
-      name: stackradar-db
-      mountPath: /var/data
-      sizeGB: 1
-
-  - type: cron
-    name: stackradar-prod-cron
-    schedule: "0 * * * *"
-    startCommand: node scripts/prod_cron.js
-    envVars:
+      - key: NODE_ENV
+        value: production
       - key: DB_PATH
         value: /var/data/stackradar.db
     disk:
@@ -190,21 +223,21 @@ Append to the end of the file (both jobs mount the same persistent disk):
       sizeGB: 1
 ```
 
-- [ ] **Step 2: Validate both cron schedules are present**
+- [ ] **Step 3: Validate the worker service is present and no cron jobs remain**
 
-Run: `node -e "const f = require('fs').readFileSync('render.yaml','utf8'); for (const s of ['*/30 * * * *','0 * * * *']) { if (!f.includes(s)) throw new Error('missing schedule ' + s); } console.log('cron schedules OK')"`
-Expected: prints `cron schedules OK`.
+Run: `node -e "const f = require('fs').readFileSync('render.yaml','utf8'); if (!f.includes('type: worker') || !f.includes('stackradar-maintenance') || !f.includes('node scripts/maintenance_worker.js')) throw new Error('worker service missing'); if (f.includes('type: cron')) throw new Error('cron jobs should be removed'); console.log('worker service OK')"`
+Expected: prints `worker service OK`.
 
-- [ ] **Step 3: Verify the monitor script starts cleanly**
+- [ ] **Step 4: Verify the worker starts both loops cleanly**
 
-Run: `DB_PATH=/tmp/sr-cron-test.db node -e "const { runMaintenanceCycle } = require('./lib/monitor'); runMaintenanceCycle().then(() => { console.log('monitor cycle OK'); process.exit(0); }).catch(e => { console.error('monitor FAIL', e.message); process.exit(1); });"`
-Expected: prints `[Daemon] ✅ Autonomous cycle finished cleanly` then `monitor cycle OK`. (Skip with a note if no network — it handles timeouts internally.)
+Run: `DB_PATH=/tmp/sr-worker-test.db node scripts/maintenance_worker.js & sleep 3 && kill %1 2>/dev/null; echo "worker boot OK"`
+Expected: prints the worker banner plus `[Daemon] ✅ Autonomous cycle finished cleanly` and the batch scanner output (or transient network skips), then `worker boot OK`. The process must not crash on startup.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add render.yaml
-git commit -m "feat: Render cron jobs for monitor and prod maintenance daemons"
+git add scripts/maintenance_worker.js render.yaml
+git commit -m "feat: Render background worker for monitor and prod maintenance daemons"
 ```
 
 ---
@@ -357,7 +390,7 @@ Expected: production E2E smoke job passes all 10 stages against the live URL.
 
 **Spec coverage:**
 - Render web service + persistent disk → Task 2. ✔
-- monitor.js (30 min) + prod_cron.js (60 min) cron → Task 3. ✔
+- monitor.js (30 min) + prod_cron.js (60 min) loops → Task 3 (worker service). ✔
 - SQLite on persistent disk (radar/alerts/keys/cache survive) → Tasks 1-2. ✔
 - Stripe env vars on Render → Task 2. ✔
 - E2E suite targets real production URL + CI smoke job → Task 4. ✔

@@ -27,23 +27,14 @@ services:
       mountPath: /var/data
       sizeGB: 1
 
-  - type: cron
-    name: stackradar-monitor
-    schedule: "*/30 * * * *"
-    startCommand: node lib/monitor.js
+  - type: worker
+    name: stackradar-maintenance
+    env: node
+    buildCommand: npm install
+    startCommand: node scripts/maintenance_worker.js
     envVars:
-      - key: DB_PATH
-        value: /var/data/stackradar.db
-    disk:
-      name: stackradar-db
-      mountPath: /var/data
-      sizeGB: 1
-
-  - type: cron
-    name: stackradar-prod-cron
-    schedule: "0 * * * *"
-    startCommand: node scripts/prod_cron.js
-    envVars:
+      - key: NODE_ENV
+        value: production
       - key: DB_PATH
         value: /var/data/stackradar.db
     disk:
