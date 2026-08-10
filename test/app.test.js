@@ -37,4 +37,14 @@ assert.strictEqual(safe.includes('<script>'), false, 'Script tags should be esca
 assert.strictEqual(safe.includes('&lt;script&gt;'), true, 'Script tags should be converted to HTML entities');
 console.log('✓ XSS Sanitizer Tests Passed!\n');
 
+// Test 5: DB Path Resolution (Vercel / Render / local / explicit override)
+console.log('Testing DB Path Resolver...');
+const path = require('path');
+const { resolveDbPath } = require('../lib/db');
+assert.strictEqual(resolveDbPath({ DB_PATH: '/custom/db.sqlite' }), '/custom/db.sqlite', 'Explicit DB_PATH should win');
+assert.strictEqual(resolveDbPath({ VERCEL: '1' }), '/tmp/stackradar.db', 'Vercel should default to /tmp');
+assert.strictEqual(resolveDbPath({ RENDER: '1' }), '/var/data/stackradar.db', 'Render should default to /var/data');
+assert.strictEqual(resolveDbPath({}), path.join(__dirname, '..', 'stackradar.db'), 'Local should default to repo stackradar.db');
+console.log('✓ DB Path Resolver Tests Passed!\n');
+
 console.log('🎉 ALL TESTS PASSED SUCCESSFULLY!');
