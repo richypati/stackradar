@@ -4,6 +4,25 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.0.0] - 2026-08-10 (Cloudflare Workers + D1 Migration)
+
+### Added
+- **Cloudflare Workers Migration**: Rewrote the server layer as a Workers app (`workers/`) with native `fetch()`, replacing Express + better-sqlite3.
+- **Persistent D1 SQLite**: Radar logs, competitor alerts, API keys, and the domain cache now survive cold starts on Cloudflare's free D1 database (5 GB).
+- **Cron-Triggered Maintenance**: The 30-minute cache maintenance and hourly prod-cron (batch pre-index) run as Cloudflare Cron Triggers — no paid daemons needed.
+- **Workers Static Assets**: The frontend (`public/`) serves via Workers Static Assets, unchanged.
+- **CI Workers Test Job**: `.github/workflows/ci.yml` gains a `workers-test` job running the Workers test suite.
+
+### Changed
+- **Full API parity**: All 16 route groups ported with identical paths and JSON shapes — the frontend and E2E suite work without modification.
+- **Payments**: Stripe checkout via Workers `fetch()`; webhook signature verification ported to WebCrypto HMAC-SHA256.
+- **Tech catalog + SEO generators**: `signatures.ts` and `seo.ts` ported unchanged.
+
+### Retired
+- `server.js` (Express), `lib/monitor.js`, `scripts/prod_cron.js`, `scripts/maintenance_worker.js`, `scripts/batch_scan_top1000.js`, `render.yaml`, `Dockerfile`, `vercel.json`.
+
+---
+
 ## [v5.0.0] - 2026-08-10 (Reliability & Persistent Infrastructure)
 
 ### Added
