@@ -12,6 +12,7 @@ interface WebsiteDetails {
   responseTimeMs: number;
   html: string;
   cert: PeerCertificate | null;
+  error?: string;
 }
 
 interface SecurityCheck {
@@ -98,7 +99,17 @@ async function fetchWebsiteDetails(domain: string): Promise<WebsiteDetails> {
       html,
       cert: null,
     };
-  } catch {
+  } catch (err) {
+    if (err && (err as DOMException).name === "TimeoutError") {
+      return {
+        statusCode: 504,
+        headers: {},
+        responseTimeMs: 4500,
+        html: "",
+        cert: null,
+        error: "Connection Timeout",
+      };
+    }
     try {
       const res = await fetch(`http://${domain}`, { signal: AbortSignal.timeout(3500) });
       const html = (await res.text()).slice(0, 150000);
