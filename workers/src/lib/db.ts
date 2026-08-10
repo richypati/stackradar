@@ -251,3 +251,72 @@ export async function getStackChanges(env: Env, email?: string): Promise<StackCh
     : await env.DB.prepare("SELECT * FROM stack_changes ORDER BY created_at DESC LIMIT 50").all();
   return res.results as unknown as StackChangeRow[];
 }
+
+export interface KeyUsageRow {
+  key: string;
+  user_email: string;
+  tier: string;
+  current_usage: number;
+  monthly_quota: number;
+}
+
+export interface RequestLogRow {
+  id: number;
+  domain: string;
+  api_key: string | null;
+  response_time_ms: number;
+  status_code: number;
+  created_at: string;
+}
+
+export interface LatencyTrendRow {
+  hour: string;
+  avg_latency_ms: number;
+  request_count: number;
+}
+
+export interface WebhookLogRow {
+  id: number;
+  domain: string;
+  webhook_url: string;
+  status: number;
+  created_at: string;
+}
+
+export async function getKeyUsage(env: Env): Promise<KeyUsageRow[]> {
+  const res = await env.DB.prepare(
+    "SELECT key, user_email, tier, current_usage, monthly_quota FROM api_keys ORDER BY current_usage DESC LIMIT 50"
+  ).all();
+  return res.results as unknown as KeyUsageRow[];
+}
+
+export async function getRecentRequests(env: Env, limit = 50): Promise<RequestLogRow[]> {
+  const res = await env.DB.prepare("SELECT * FROM request_logs ORDER BY created_at DESC LIMIT ?")
+    .bind(limit)
+    .all();
+  return res.results as unknown as RequestLogRow[];
+}
+
+export async function getLatencyTrend(env: Env): Promise<LatencyTrendRow[]> {
+  const res = await env.DB.prepare(
+    `SELECT substr(created_at, 1, 13) as hour, AVG(response_time_ms) as avg_latency_ms, COUNT(*) as request_count
+     FROM request_logs
+     GROUP BY substr(created_at, 1, 13)
+     ORDER BY hour DESC
+     LIMIT 24`
+  ).all();
+  return res.results as unknown as LatencyTrendRow[];
+}
+
+export async function logWebhook(env: Env, domain: string, webhookUrl: string, status: number): Promise<void> {
+  await env.DB.prepare("INSERT INTO webhook_logs (domain, webhook_url, status) VALUES (?, ?, ?)")
+    .bind(domain, webhookUrl, status)
+    .run();
+}
+
+export async function getWebhookLogs(env: Env, limit = 20): Promise<WebhookLogRow[]> {
+  const res = await env.DB.prepare("SELECT * FROM webhook_logs ORDER BY created_at DESC LIMIT ?")
+    .bind(limit)
+    .all();
+  return res.results as unknown as WebhookLogRow[];
+}

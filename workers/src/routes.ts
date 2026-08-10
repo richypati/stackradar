@@ -10,6 +10,11 @@ import {
   addTrackedDomain,
   getTrackedDomains,
   getStackChanges,
+  getKeyUsage,
+  getRecentRequests,
+  getLatencyTrend,
+  logWebhook,
+  getWebhookLogs,
   type ApiKeyRecord,
 } from "./lib/db";
 import { analyzeDomain } from "./lib/prober";
@@ -369,11 +374,18 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     try {
       const analysis = await analyzeDomain(env, domain, false);
       ctx.waitUntil(
-        fetch(webhookUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ event: "stackradar.domain_analyzed", data: analysis }),
-        }).catch(() => {}),
+        (async () => {
+          try {
+            const res = await fetch(webhookUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ event: "stackradar.domain_analyzed", data: analysis }),
+            });
+            await logWebhook(env, domain, webhookUrl, res.status);
+          } catch (err) {
+            await logWebhook(env, domain, webhookUrl, 500);
+          }
+        })(),
       );
       return jsonResponse(200, {
         success: true,
@@ -454,6 +466,30 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
   if (pathname === "/api/v1/system/stats") {
     if (method !== "GET") return notFound(request);
     const data = await getSystemStats(env);
+    return jsonResponse(200, { success: true, data });
+  }
+
+  if (pathname === "/api/v1/system/usage") {
+    if (method !== "GET") return notFound(request);
+    const data = await getKeyUsage(env);
+    return jsonResponse(200, { success: true, data });
+  }
+
+  if (pathname === "/api/v1/system/requests") {
+    if (method !== "GET") return notFound(request);
+    const data = await getRecentRequests(env);
+    return jsonResponse(200, { success: true, data });
+  }
+
+  if (pathname === "/api/v1/system/latency") {
+    if (method !== "GET") return notFound(request);
+    const data = await getLatencyTrend(env);
+    return jsonResponse(200, { success: true, data });
+  }
+
+  if (pathname === "/api/v1/system/webhooks") {
+    if (method !== "GET") return notFound(request);
+    const data = await getWebhookLogs(env);
     return jsonResponse(200, { success: true, data });
   }
 

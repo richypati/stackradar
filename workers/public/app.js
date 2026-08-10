@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initModalCheckoutForm();
   initDashboardPage();
   loadSystemStats();
+  loadDashboardData();
 });
 
 // 1. Hero Live Scanner Handler
@@ -240,6 +241,85 @@ async function loadKeyQuotaStats(key) {
   }
 }
 
+function formatTimestamp(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString();
+}
+
+function escHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function loadDashboardData() {
+  const keyUsageRows = document.getElementById('key-usage-rows');
+  const requestRows = document.getElementById('request-rows');
+  const webhookRows = document.getElementById('webhook-rows');
+
+  const fetches = [
+    keyUsageRows ? fetch('/api/v1/system/usage').then(r => r.json()) : Promise.resolve(null),
+    requestRows ? fetch('/api/v1/system/requests').then(r => r.json()) : Promise.resolve(null),
+    webhookRows ? fetch('/api/v1/system/webhooks').then(r => r.json()) : Promise.resolve(null),
+  ];
+
+  try {
+    const [usage, requests, webhooks] = await Promise.all(fetches);
+
+    if (keyUsageRows && usage && usage.success && Array.isArray(usage.data)) {
+      if (usage.data.length === 0) {
+        keyUsageRows.innerHTML = '<tr><td colspan="4" style="padding: 1rem; color: var(--text-dim);">No API key usage recorded yet.</td></tr>';
+      } else {
+        keyUsageRows.innerHTML = usage.data.map(row => `
+          <tr style="border-bottom: 1px solid var(--border-color);">
+            <td style="padding: 0.6rem; font-family: var(--font-mono); font-size: 0.8rem; color: var(--secondary);">${escHtml(row.key)}</td>
+            <td style="padding: 0.6rem;">${escHtml(row.user_email)}</td>
+            <td style="padding: 0.6rem;"><span class="tech-tag">${escHtml(row.tier)}</span></td>
+            <td style="padding: 0.6rem;">${Number(row.current_usage || 0).toLocaleString()} / ${Number(row.monthly_quota || 0).toLocaleString()}</td>
+          </tr>`).join('');
+      }
+    }
+
+    if (requestRows && requests && requests.success && Array.isArray(requests.data)) {
+      if (requests.data.length === 0) {
+        requestRows.innerHTML = '<tr><td colspan="4" style="padding: 1rem; color: var(--text-dim);">No API requests recorded yet.</td></tr>';
+      } else {
+        requestRows.innerHTML = requests.data.map(row => `
+          <tr style="border-bottom: 1px solid var(--border-color);">
+            <td style="padding: 0.6rem; font-family: var(--font-mono); font-size: 0.85rem;">${escHtml(row.domain)}</td>
+            <td style="padding: 0.6rem;">
+              <span class="status-badge ${row.status_code === 200 ? 'online' : 'error'}">${row.status_code}</span>
+            </td>
+            <td style="padding: 0.6rem;">${Number(row.response_time_ms || 0)} ms</td>
+            <td style="padding: 0.6rem; color: var(--text-dim); font-size: 0.85rem;">${formatTimestamp(row.created_at)}</td>
+          </tr>`).join('');
+      }
+    }
+
+    if (webhookRows && webhooks && webhooks.success && Array.isArray(webhooks.data)) {
+      if (webhooks.data.length === 0) {
+        webhookRows.innerHTML = '<tr><td colspan="4" style="padding: 1rem; color: var(--text-dim);">No webhook deliveries yet.</td></tr>';
+      } else {
+        webhookRows.innerHTML = webhooks.data.map(row => `
+          <tr style="border-bottom: 1px solid var(--border-color);">
+            <td style="padding: 0.6rem; font-family: var(--font-mono); font-size: 0.85rem;">${escHtml(row.domain)}</td>
+            <td style="padding: 0.6rem; font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-dim); word-break: break-all;">${escHtml(row.webhook_url)}</td>
+            <td style="padding: 0.6rem;">
+              <span class="status-badge ${row.status === 200 ? 'online' : 'error'}">${row.status}</span>
+            </td>
+            <td style="padding: 0.6rem; color: var(--text-dim); font-size: 0.85rem;">${formatTimestamp(row.created_at)}</td>
+          </tr>`).join('');
+      }
+    }
+  } catch (err) {
+    // Ignore dashboard data load errors — tables show the loading placeholder
+  }
+}
+
 async function initDashboardPage() {
   const keyDisplay = document.getElementById('dash-key-display');
   if (!keyDisplay) return;
@@ -364,13 +444,28 @@ function copyApiKey() {
 // 4. Load System Performance Stats
 async function loadSystemStats() {
   try {
-    const res = await fetch('/api/v1/system/stats');
-    const json = await res.json();
-    if (json.success) {
+    const [statsRes, latencyRes] = await Promise.all([
+      fetch('/api/v1/system/stats'),
+      fetch('/api/v1/system/latency'),
+    ]);
+    const statsJson = await statsRes.json();
+    let latencyMs = null;
+    try {
+      const latencyJson = await latencyRes.json();
+      if (latencyJson.success && Array.isArray(latencyJson.data) && latencyJson.data.length > 0) {
+        const latest = latencyJson.data[0];
+        if (latest && typeof latest.avg_latency_ms === 'number') {
+          latencyMs = Math.round(latest.avg_latency_ms);
+        }
+      }
+    } catch (err) {
+      // fall back to aggregate stats latency below
+    }
+    if (statsJson.success) {
       const latencyElem = document.getElementById('system-latency');
       const domainsElem = document.getElementById('system-domains');
-      if (latencyElem) latencyElem.textContent = `${json.data.avgLatencyMs} ms`;
-      if (domainsElem) domainsElem.textContent = `${json.data.totalCached} Domains`;
+      if (latencyElem) latencyElem.textContent = `${latencyMs ?? statsJson.data.avgLatencyMs} ms`;
+      if (domainsElem) domainsElem.textContent = `${statsJson.data.totalCached} Domains`;
     }
   } catch (err) {
     // Ignore offline demo stats error
