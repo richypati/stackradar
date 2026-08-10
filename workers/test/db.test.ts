@@ -1,6 +1,6 @@
-import { SELF, env } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import { createApiKey, getApiKey, cacheDomain, getCachedDomain, getRecentVisitors } from "../src/lib/db";
+import { createApiKey, getApiKey, cacheDomain, getCachedDomain, getRecentVisitors, logVisitor } from "../src/lib/db";
 
 describe("db", () => {
   it("creates and retrieves an API key", async () => {
@@ -17,11 +17,7 @@ describe("db", () => {
   });
 
   it("logs and lists visitors", async () => {
-    await fetch("https://example.com/api/v1/visitor/identify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ domain: "stripe.com", path: "/pricing" }),
-    });
+    await logVisitor(env, "198.51.100.42", "stripe.com", "/pricing", "$4,800 / mo");
     const visitors = await getRecentVisitors(env, 5);
     expect(visitors.length).toBeGreaterThan(0);
     expect(visitors[0].domain).toBe("stripe.com");
