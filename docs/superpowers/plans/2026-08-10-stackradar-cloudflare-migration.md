@@ -77,7 +77,25 @@
 }
 ```
 
-- [ ] **Step 3: Write `workers/wrangler.toml`**
+- [ ] **Step 3: Write `workers/vitest.config.ts`**
+
+Created here in Task 1 (not Task 9) so the `cloudflare:test`-based tests in Tasks 3-4 can run.
+
+```ts
+import { defineWorkersConfig } from "@cloudflare/vitest-pool-workers/config";
+
+export default defineWorkersConfig({
+  test: {
+    poolOptions: {
+      workers: {
+        wrangler: { configPath: "./wrangler.toml" },
+      },
+    },
+  },
+});
+```
+
+- [ ] **Step 4: Write `workers/wrangler.toml`**
 
 ```toml
 name = "stackradar"
@@ -99,7 +117,7 @@ directory = "./public"
 ENVIRONMENT = "production"
 ```
 
-- [ ] **Step 4: Write `workers/schema.sql`**
+- [ ] **Step 5: Write `workers/schema.sql`**
 
 Port the exact DDL from `lib/db.js` (lines 15-59):
 
@@ -149,7 +167,7 @@ CREATE TABLE IF NOT EXISTS tracked_domains (
 );
 ```
 
-- [ ] **Step 5: Write `workers/.gitignore`**
+- [ ] **Step 6: Write `workers/.gitignore`**
 
 ```
 node_modules/
@@ -157,12 +175,12 @@ node_modules/
 .dev.vars
 ```
 
-- [ ] **Step 6: Copy the frontend unchanged and install deps**
+- [ ] **Step 7: Copy the frontend unchanged and install deps**
 
 Run: `mkdir -p workers/src/lib workers/test && cp -R public workers/public && cd workers && npm install`
 Expected: `public/` copied intact; `node_modules` installed; no errors.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add workers/
@@ -728,35 +746,18 @@ git commit -m "feat: wire full API parity and scheduled handlers"
 ### Task 9: Port unit tests and CI
 
 **Files:**
-- Create: `workers/vitest.config.ts`
 - Modify: `.github/workflows/ci.yml:1-40`
 
 **Interfaces:**
-- Consumes: the Workers app from Tasks 1-8.
+- Consumes: the Workers app from Tasks 1-8 (the `vitest.config.ts` needed to run tests was created in Task 1).
 - Produces: a green `npm test` inside `workers/`, and a CI job that runs it.
 
-- [ ] **Step 1: Write `workers/vitest.config.ts`**
-
-```ts
-import { defineWorkersConfig } from "@cloudflare/vitest-pool-workers/config";
-
-export default defineWorkersConfig({
-  test: {
-    poolOptions: {
-      workers: {
-        wrangler: { configPath: "./wrangler.toml" },
-      },
-    },
-  },
-});
-```
-
-- [ ] **Step 2: Run the full Workers test suite**
+- [ ] **Step 1: Run the full Workers test suite**
 
 Run: `cd workers && npm test`
 Expected: all ported tests pass (db, prober, seo).
 
-- [ ] **Step 3: Add a CI job**
+- [ ] **Step 2: Add a CI job**
 
 Append to `.github/workflows/ci.yml`:
 
@@ -783,15 +784,15 @@ Append to `.github/workflows/ci.yml`:
       run: npm test
 ```
 
-- [ ] **Step 4: Validate the workflow file**
+- [ ] **Step 3: Validate the workflow file**
 
 Run: `node -e "const f = require('fs').readFileSync('.github/workflows/ci.yml','utf8'); if(!f.includes('workers-test') || !f.includes('Cloudflare Workers Tests')) throw new Error('missing job'); console.log('workflow OK')"`
 Expected: prints `workflow OK`.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
-git add workers/vitest.config.ts .github/workflows/ci.yml
+git add .github/workflows/ci.yml
 git commit -m "ci: add Cloudflare Workers test job"
 ```
 
