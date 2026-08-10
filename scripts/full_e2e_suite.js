@@ -23,7 +23,6 @@
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
-const puppeteer = require('puppeteer');
 
 const ROOT = path.join(__dirname, '..');
 const TEST_PORT = Number(process.env.E2E_PORT) || 3187;
@@ -357,6 +356,7 @@ async function main() {
   const overallStart = Date.now();
   let passed = 0;
 
+  const { default: puppeteer } = await import('puppeteer');
   await startServer();
 
   browser = await puppeteer.launch({
