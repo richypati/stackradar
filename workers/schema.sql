@@ -39,5 +39,24 @@ CREATE TABLE IF NOT EXISTS tracked_domains (
   user_email TEXT NOT NULL,
   domain TEXT NOT NULL,
   last_tech_count INTEGER DEFAULT 0,
+  stack_snapshot TEXT,
+  webhook_url TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS stack_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_email TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  added TEXT,
+  removed TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS webhook_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  domain TEXT NOT NULL,
+  webhook_url TEXT NOT NULL,
+  status INTEGER DEFAULT 0,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
