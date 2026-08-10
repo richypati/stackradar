@@ -4,11 +4,24 @@ services:
     env: node
     buildCommand: npm install
     startCommand: npm start
+    healthCheckPath: /api/v1/system/stats
     envVars:
       - key: NODE_ENV
         value: production
       - key: PORT
         value: 10000
+      - key: DB_PATH
+        value: /var/data/stackradar.db
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_STARTER_LINK
+        sync: false
+      - key: STRIPE_PRO_LINK
+        sync: false
+      - key: STRIPE_SCALE_LINK
+        sync: false
     disk:
       name: stackradar-db
       mountPath: /var/data
