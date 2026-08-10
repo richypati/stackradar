@@ -37,7 +37,6 @@ export interface AnalysisResult {
   estimated_monthly_spend: string;
   budget_tier: string;
   total_cost_usd: number;
-  contact_emails: { role: string; email: string }[];
   security_audit: SecurityAudit;
   server_header: string;
   analyzed_at: string;
@@ -205,14 +204,6 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
         ? "Growth ($800–$3,000/mo)"
         : "Bootstrap (<$800/mo)";
 
-  // Generate Decision-Maker Contact Roles
-  const contactEmails = [
-    { role: "Engineering Lead / CTO", email: `cto@${domain}` },
-    { role: "DevOps & Infrastructure", email: `engineering@${domain}` },
-    { role: "Sales & Partnerships", email: `sales@${domain}` },
-    { role: "General Inbox", email: `contact@${domain}` },
-  ];
-
   const result: AnalysisResult = {
     domain,
     status: res.statusCode === 200 ? "online" : res.statusCode < 500 ? "active" : "unreachable",
@@ -223,7 +214,6 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
     estimated_monthly_spend: `$${totalCost.toLocaleString()} / mo`,
     budget_tier: budgetTier,
     total_cost_usd: totalCost,
-    contact_emails: contactEmails,
     security_audit: security,
     server_header: res.headers["server"] || "Protected / Hidden",
     analyzed_at: new Date().toISOString(),

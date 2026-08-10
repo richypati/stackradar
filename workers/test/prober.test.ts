@@ -19,4 +19,9 @@ describe("prober", () => {
     expect(result.security_audit).toBeDefined();
     expect(typeof result.response_time_ms).toBe("number");
   });
+
+  it("does not fabricate decision-maker contact emails", async () => {
+    const result = await analyzeDomain(env, "example.com");
+    expect(result).not.toHaveProperty("contact_emails");
+  });
 });
