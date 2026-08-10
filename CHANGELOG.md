@@ -6,8 +6,17 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ## [v6.2.0] - 2026-08-10 (Growth)
 
+### Added
+- **Real competitor stack-change alerting**: snapshot diffing of tracked domains' tech stacks, `stack_changes` history, `GET /api/v1/alerts/changes`, and hourly cron re-scan dispatching `stackradar.stack_changed` webhooks.
+- **Public badge gallery (`/badges.html`)**: browse live SVG trust badges and copy ready-to-paste embed snippets, plus a custom-domain embed generator; "Badges" links added across all pages.
+- **Live API status & quota dashboard**: new `/api/v1/system/{usage,requests,latency,webhooks}` endpoints; the dev portal now shows live per-key usage, recent requests, latency trend, and webhook delivery status.
+- **Webhook delivery tracking**: `webhook_logs` table; `webhooks/trigger` and cron alert dispatches now log success/failure.
+- **SEO report polish**: richer JSON-LD (datePublished/dateModified, author, publisher, mainEntityOfPage, about), Open Graph image, and twitter:card on report pages; sitemap/feed use the real deployment origin.
+- **Architecture documentation** (`docs/ARCHITECTURE.md`) with system, request-flow, data-model, cron, and deployment diagrams.
+
 ### Changed
 - **Expanded signature catalog from 36 to 50+** (CDNs, auth, CMS, AI tooling, monitoring, payments).
+- **Security**: public system endpoints now mask API keys and exclude raw keys from request logs.
 
 ---
 
