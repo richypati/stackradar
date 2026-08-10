@@ -31,6 +31,11 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Serve SVG favicon for implicit /favicon.ico requests
+app.get('/favicon.ico', (req, res) => {
+  res.redirect('/favicon.svg');
+});
+
 // DoS Protection: IP Rate Limiting for Public Endpoints (60 req / min)
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
