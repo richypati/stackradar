@@ -1,0 +1,19 @@
+ALTER TABLE tracked_domains ADD COLUMN stack_snapshot TEXT;
+ALTER TABLE tracked_domains ADD COLUMN webhook_url TEXT;
+
+CREATE TABLE IF NOT EXISTS stack_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_email TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  added TEXT,
+  removed TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS webhook_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  domain TEXT NOT NULL,
+  webhook_url TEXT NOT NULL,
+  status INTEGER DEFAULT 0,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);

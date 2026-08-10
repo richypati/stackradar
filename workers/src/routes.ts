@@ -9,9 +9,11 @@ import {
   getRecentVisitors,
   addTrackedDomain,
   getTrackedDomains,
+  getStackChanges,
   type ApiKeyRecord,
 } from "./lib/db";
 import { analyzeDomain } from "./lib/prober";
+import { checkTrackedDomainForChanges } from "./lib/alerts";
 import {
   generateReportHTML,
   generateSitemapXML,
@@ -318,17 +320,31 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     const body = await readJson(request);
     const domain = body.domain as string | undefined;
     const email = (body.email as string) ?? "demo@stackradar.io";
+    const webhookUrl = (body.webhook_url as string) || undefined;
 
     if (!domain) {
       return jsonResponse(400, { error: "Bad Request", message: "Domain string is required." });
     }
 
     try {
-      await addTrackedDomain(env, email, domain.trim());
+      const normalized = domain.trim();
+      await addTrackedDomain(env, email, normalized, webhookUrl);
+      try {
+        await checkTrackedDomainForChanges(env, email, normalized);
+      } catch (err) {
+        console.error("[alerts/track] initial snapshot scan failed:", errMessage(err));
+      }
       return jsonResponse(200, { success: true, message: `Now tracking competitor domain: ${domain}` });
     } catch (err) {
       return jsonResponse(500, { error: "Tracking Failed", message: errMessage(err) });
     }
+  }
+
+  if (pathname === "/api/v1/alerts/changes") {
+    if (method !== "GET") return notFound(request);
+    const email = url.searchParams.get("email") || "demo@stackradar.io";
+    const data = await getStackChanges(env, email);
+    return jsonResponse(200, { success: true, count: data.length, data });
   }
 
   if (pathname === "/api/v1/alerts/list") {

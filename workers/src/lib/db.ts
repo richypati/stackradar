@@ -38,6 +38,17 @@ export interface TrackedDomainRow {
   user_email: string;
   domain: string;
   last_tech_count: number;
+  stack_snapshot: string | null;
+  webhook_url: string | null;
+  created_at: string;
+}
+
+export interface StackChangeRow {
+  id: number;
+  user_email: string;
+  domain: string;
+  added: string | null;
+  removed: string | null;
   created_at: string;
 }
 
@@ -195,9 +206,9 @@ export async function getRecentVisitors(env: Env, limit = 20): Promise<VisitorRo
   return res.results as unknown as VisitorRow[];
 }
 
-export async function addTrackedDomain(env: Env, email: string, domain: string): Promise<void> {
-  await env.DB.prepare("INSERT INTO tracked_domains (user_email, domain) VALUES (?, ?)")
-    .bind(email, domain)
+export async function addTrackedDomain(env: Env, email: string, domain: string, webhookUrl?: string): Promise<void> {
+  await env.DB.prepare("INSERT INTO tracked_domains (user_email, domain, webhook_url) VALUES (?, ?, ?)")
+    .bind(email, domain, webhookUrl ?? null)
     .run();
 }
 
@@ -206,4 +217,37 @@ export async function getTrackedDomains(env: Env, email = "demo@stackradar.io"):
     .bind(email)
     .all();
   return res.results as unknown as TrackedDomainRow[];
+}
+
+export async function getAllTrackedDomains(env: Env): Promise<TrackedDomainRow[]> {
+  const res = await env.DB.prepare("SELECT * FROM tracked_domains").all();
+  return res.results as unknown as TrackedDomainRow[];
+}
+
+export async function setTrackedSnapshot(env: Env, email: string, domain: string, snapshotJson: string): Promise<void> {
+  await env.DB.prepare("UPDATE tracked_domains SET stack_snapshot = ? WHERE user_email = ? AND domain = ?")
+    .bind(snapshotJson, email, domain)
+    .run();
+}
+
+export async function getTrackedSnapshot(env: Env, email: string, domain: string): Promise<string | null> {
+  const row = (await env.DB.prepare("SELECT stack_snapshot FROM tracked_domains WHERE user_email = ? AND domain = ?")
+    .bind(email, domain)
+    .first()) as { stack_snapshot: string | null } | null;
+  return row ? row.stack_snapshot : null;
+}
+
+export async function logStackChange(env: Env, email: string, domain: string, added: string[], removed: string[]): Promise<void> {
+  await env.DB.prepare("INSERT INTO stack_changes (user_email, domain, added, removed) VALUES (?, ?, ?, ?)")
+    .bind(email, domain, JSON.stringify(added), JSON.stringify(removed))
+    .run();
+}
+
+export async function getStackChanges(env: Env, email?: string): Promise<StackChangeRow[]> {
+  const res = email
+    ? await env.DB.prepare("SELECT * FROM stack_changes WHERE user_email = ? ORDER BY created_at DESC LIMIT 50")
+        .bind(email)
+        .all()
+    : await env.DB.prepare("SELECT * FROM stack_changes ORDER BY created_at DESC LIMIT 50").all();
+  return res.results as unknown as StackChangeRow[];
 }

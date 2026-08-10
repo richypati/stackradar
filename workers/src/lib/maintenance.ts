@@ -1,5 +1,6 @@
-import { cleanExpiredCache, getSystemStats, type Env } from "./db";
+import { cleanExpiredCache, getAllTrackedDomains, type Env } from "./db";
 import { analyzeDomain } from "./prober";
+import { checkTrackedDomainForChanges } from "./alerts";
 import { POPULAR_DOMAINS } from "./seo";
 
 const SEED_DOMAINS = [
@@ -29,5 +30,36 @@ export async function runProdCron(env: Env) {
   for (const domain of SEED_DOMAINS.slice(0, SCAN_CAP_PER_RUN)) {
     try { await analyzeDomain(env, domain); scanned++; } catch { /* transient */ }
   }
-  return { purged, warmed, scanned };
+
+  let checked = 0;
+  let dispatched = 0;
+  const tracked = await getAllTrackedDomains(env);
+  for (const row of tracked) {
+    try {
+      const res = await checkTrackedDomainForChanges(env, row.user_email, row.domain);
+      checked++;
+      if (res.changed && row.webhook_url) {
+        await dispatchStackChangedWebhook(row.webhook_url, row.domain, res.added, res.removed);
+        dispatched++;
+      }
+    } catch { /* one failure must not abort the run */ }
+  }
+  return { purged, warmed, scanned, checked, dispatched };
+}
+
+async function dispatchStackChangedWebhook(
+  webhookUrl: string,
+  domain: string,
+  added: string[],
+  removed: string[],
+): Promise<void> {
+  const payload = {
+    event: "stackradar.stack_changed",
+    data: { domain, added, removed, timestamp: new Date().toISOString() },
+  };
+  await fetch(webhookUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
 }
