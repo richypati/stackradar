@@ -5,6 +5,7 @@ on:
     branches: [ "master", "main" ]
   pull_request:
     branches: [ "master", "main" ]
+  workflow_dispatch:
 
 jobs:
   test-and-validate:
@@ -33,3 +34,25 @@ jobs:
 
     - name: Verify Vercel Output Build Configuration
       run: npx vercel build --token ${{ secrets.VERCEL_TOKEN }} || true
+
+  production-smoke:
+    name: Production E2E Smoke Test
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+    - name: Checkout Source Code
+      uses: actions/checkout@v4
+
+    - name: Use Node.js 20.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20.x
+        cache: 'npm'
+
+    - name: Install Dependencies
+      run: npm ci
+
+    - name: Run E2E Suite Against Live Production
+      run: node scripts/full_e2e_suite.js
+      env:
+        E2E_BASE_URL: ${{ vars.RENDER_PRODUCTION_URL }}
