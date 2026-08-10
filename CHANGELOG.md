@@ -4,6 +4,20 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.1.0] - 2026-08-10 (Correctness Cleanup)
+
+### Removed
+- **Decision-Maker Contact Finder**: Removed the fabricated role-based corporate contact emails (`cto@`, `engineering@`, `sales@`) — no longer generated or rendered anywhere.
+
+### Changed
+- **README accuracy**: Corrected the signature count to 38 (was "50+") and the version badge to v6.0.0.
+- **Deployment URLs**: Updated frontend embed/API URLs to the `stackradar.stackradarapp.workers.dev` deployment.
+
+### Retired
+- **`scripts/e2e_test.js`**: Deleted the broken Puppeteer v25-incompatible E2E script, superseded by `scripts/full_e2e_suite.js`.
+
+---
+
 ## [v6.0.0] - 2026-08-10 (Cloudflare Workers + D1 Migration)
 
 ### Added
