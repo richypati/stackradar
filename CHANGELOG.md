@@ -4,6 +4,21 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v5.0.0] - 2026-08-10 (Reliability & Persistent Infrastructure)
+
+### Added
+- **Render Deployment with Persistent Disk**: Migrated the API to a Render web service (`render.yaml`) with a persistent SQLite disk mounted at `/var/data`, so visitor radar logs, competitor alerts, API keys, and the domain cache survive restarts.
+- **Background Maintenance Worker (`scripts/maintenance_worker.js`)**: Render `type: worker` service running the 30-minute cache/maintenance cycle and 60-minute prod-cron (maintenance + batch pre-indexing) loops on the shared persistent disk.
+- **Production E2E Smoke Test**: Added a `workflow_dispatch` GitHub Actions job (`production-smoke`) that runs the full 10-stage Puppeteer suite against the live deployment via the `E2E_BASE_URL` env override.
+- **Render-Aware DB Path Resolver**: `resolveDbPath()` in `lib/db.js` resolves `DB_PATH` > Vercel (`/tmp`) > Render (`/var/data`) > local, with unit tests.
+
+### Changed
+- **`render.yaml`**: Added `healthCheckPath: /api/v1/system/stats`, `DB_PATH`, and Stripe environment variables (`sync: false`, no secrets committed).
+- **`.gitignore`**: `stackradar.db` is no longer tracked in git.
+- **`.env.example`**: Documented the `RENDER_PRODUCTION_URL` GitHub Actions variable for the production smoke test.
+
+---
+
 ## [v4.1.0] - 2026-08-10 (Pre-Deployment E2E Verification Suite)
 
 ### Added
