@@ -72,15 +72,6 @@ function renderScanResults(data, container) {
   const spendText = data.estimated_monthly_spend || '$0 / mo';
   const spendTier = data.budget_tier || 'Bootstrap (<$800/mo)';
 
-  const contactsHTML = data.contact_emails && data.contact_emails.length > 0
-    ? data.contact_emails.map(c => `
-        <div style="background:#050810; border:1px solid var(--border-color); padding:0.5rem 0.8rem; border-radius:6px; font-size:0.85rem; display:flex; justify-content:space-between; align-items:center;">
-          <span style="color:var(--text-dim);">${c.role}</span>
-          <strong style="color:var(--secondary); font-family:var(--font-mono);">${c.email}</strong>
-        </div>
-      `).join('')
-    : '';
-
   container.innerHTML = `
     <div class="flex-between align-center" style="margin-bottom: 1.2rem;">
       <div>
@@ -104,15 +95,6 @@ function renderScanResults(data, container) {
       <h4 style="margin-bottom: 0.6rem;">Detected Technology Stack (${data.tech_count})</h4>
       <div class="tech-grid">${techBadges}</div>
     </div>
-
-    ${contactsHTML ? `
-    <div style="margin-bottom: 1.2rem;">
-      <h4 style="margin-bottom: 0.6rem;">🎯 Decision-Maker Corporate Contacts</h4>
-      <div class="grid grid-2" style="gap: 0.6rem;">
-        ${contactsHTML}
-      </div>
-    </div>
-    ` : ''}
 
     <div style="margin-top: 1.5rem; text-align: right;">
       <a href="/report/${data.domain}" class="btn btn-secondary btn-sm" target="_blank">View Full SEO Report Page →</a>
