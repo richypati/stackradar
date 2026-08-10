@@ -294,6 +294,8 @@ async function initDashboardPage() {
   if (savedKey) {
     keyDisplay.value = savedKey;
     loadKeyQuotaStats(savedKey);
+  } else {
+    loadKeyQuotaStats(keyDisplay.value);
   }
 }
 
