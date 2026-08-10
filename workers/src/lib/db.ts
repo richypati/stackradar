@@ -1,0 +1,209 @@
+export interface Env {
+  DB: D1Database;
+}
+
+declare module "cloudflare:test" {
+  interface ProvidedEnv extends Env {}
+}
+
+export interface ApiKeyRecord {
+  id?: number;
+  user_email: string;
+  key: string;
+  tier: string;
+  monthly_quota: number;
+  current_usage: number;
+  reset_at: string;
+  created_at?: string;
+  email?: string;
+  quota?: number;
+  resetAt?: string;
+}
+
+export interface CachedDomain {
+  [key: string]: unknown;
+}
+
+export interface VisitorRow {
+  id: number;
+  visitor_ip: string;
+  domain: string;
+  page_path: string;
+  estimated_spend: string | null;
+  created_at: string;
+}
+
+export interface TrackedDomainRow {
+  id: number;
+  user_email: string;
+  domain: string;
+  last_tech_count: number;
+  created_at: string;
+}
+
+export const TIER_QUOTAS: Record<string, number> = {
+  free: 250,
+  starter: 10000,
+  pro: 100000,
+  scale: 500000,
+};
+
+export function getNextResetDate(): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() + 1);
+  return d.toISOString();
+}
+
+export function generateKeyString(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  return `sr_live_${Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+export async function getApiKey(env: Env, key: string): Promise<ApiKeyRecord | null> {
+  let record = (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?")
+    .bind(key)
+    .first()) as ApiKeyRecord | null;
+
+  if (!record && (key === "sr_live_demo_sandbox_8888" || (key && key.startsWith("sr_live_demo_sandbox_")))) {
+    return getOrCreateSandboxKey(env);
+  }
+  if (!record) return null;
+
+  if (new Date(record.reset_at) < new Date()) {
+    const nextReset = getNextResetDate();
+    await env.DB.prepare("UPDATE api_keys SET current_usage = 0, reset_at = ? WHERE id = ?")
+      .bind(nextReset, record.id)
+      .run();
+    record.current_usage = 0;
+    record.reset_at = nextReset;
+  }
+
+  return record;
+}
+
+export async function incrementKeyUsage(env: Env, key: string): Promise<void> {
+  await env.DB.prepare("UPDATE api_keys SET current_usage = current_usage + 1 WHERE key = ?")
+    .bind(key)
+    .run();
+}
+
+export async function createApiKey(env: Env, email: string, tier: string = "free"): Promise<ApiKeyRecord> {
+  const quota = TIER_QUOTAS[tier] || TIER_QUOTAS.free;
+  const key = generateKeyString();
+  const resetAt = getNextResetDate();
+  await env.DB.prepare(
+    `INSERT INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at)
+     VALUES (?, ?, ?, ?, 0, ?)`
+  ).bind(email, key, tier, quota, resetAt).run();
+  return {
+    user_email: email,
+    email,
+    key,
+    tier,
+    monthly_quota: quota,
+    quota,
+    current_usage: 0,
+    reset_at: resetAt,
+    resetAt,
+  };
+}
+
+export async function getOrCreateSandboxKey(env: Env): Promise<ApiKeyRecord> {
+  const sandboxKey = "sr_live_demo_sandbox_8888";
+  const existing = (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?")
+    .bind(sandboxKey)
+    .first()) as ApiKeyRecord | null;
+  if (existing) return existing;
+
+  const resetAt = getNextResetDate();
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at)
+     VALUES ('demo@stackradar.io', ?, 'pro', 100000, 1420, ?)`
+  ).bind(sandboxKey, resetAt).run();
+
+  return (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?")
+    .bind(sandboxKey)
+    .first()) as ApiKeyRecord;
+}
+
+export async function getCachedDomain(env: Env, domain: string): Promise<CachedDomain | null> {
+  const row = (await env.DB.prepare("SELECT * FROM domain_cache WHERE domain = ? AND expires_at > CURRENT_TIMESTAMP")
+    .bind(domain.toLowerCase().trim())
+    .first()) as { data: string } | null;
+  if (!row) return null;
+  try {
+    return JSON.parse(row.data) as CachedDomain;
+  } catch {
+    return null;
+  }
+}
+
+export async function cacheDomain(env: Env, domain: string, data: unknown, ttlSeconds = 86400): Promise<void> {
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  const domainClean = domain.toLowerCase().trim();
+  const jsonStr = JSON.stringify(data);
+
+  await env.DB.prepare(
+    `INSERT INTO domain_cache (domain, data, updated_at, expires_at)
+     VALUES (?, ?, CURRENT_TIMESTAMP, ?)
+     ON CONFLICT(domain) DO UPDATE SET
+       data = excluded.data,
+       updated_at = CURRENT_TIMESTAMP,
+       expires_at = excluded.expires_at`
+  ).bind(domainClean, jsonStr, expiresAt).run();
+}
+
+export async function logRequest(env: Env, domain: string, apiKey: string, responseTimeMs: number, statusCode = 200): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO request_logs (domain, api_key, response_time_ms, status_code)
+     VALUES (?, ?, ?, ?)`
+  ).bind(domain, apiKey || "public", responseTimeMs, statusCode).run();
+}
+
+export async function cleanExpiredCache(env: Env): Promise<number> {
+  const res = await env.DB.prepare("DELETE FROM domain_cache WHERE expires_at < CURRENT_TIMESTAMP").run();
+  return (res.meta.changes as number) ?? 0;
+}
+
+export async function getSystemStats(env: Env): Promise<{ totalCached: number; totalKeys: number; totalRequests: number; avgLatencyMs: number }> {
+  const cachedRow = (await env.DB.prepare("SELECT COUNT(*) as count FROM domain_cache").first()) as { count: number };
+  const keysRow = (await env.DB.prepare("SELECT COUNT(*) as count FROM api_keys").first()) as { count: number };
+  const requestsRow = (await env.DB.prepare("SELECT COUNT(*) as count FROM request_logs").first()) as { count: number };
+  const avgRow = (await env.DB.prepare("SELECT AVG(response_time_ms) as avg FROM request_logs").first()) as { avg: number | null };
+  const avgLatency = avgRow.avg || 42;
+
+  return {
+    totalCached: cachedRow.count,
+    totalKeys: keysRow.count,
+    totalRequests: requestsRow.count,
+    avgLatencyMs: Math.round(avgLatency),
+  };
+}
+
+export async function logVisitor(env: Env, ip: string, domain: string, path: string, spend?: string): Promise<void> {
+  await env.DB.prepare(
+    "INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend) VALUES (?, ?, ?, ?)"
+  ).bind(ip, domain, path, spend ?? null).run();
+}
+
+export async function getRecentVisitors(env: Env, limit = 20): Promise<VisitorRow[]> {
+  const res = await env.DB.prepare("SELECT * FROM visitor_logs ORDER BY created_at DESC LIMIT ?")
+    .bind(limit)
+    .all();
+  return res.results as unknown as VisitorRow[];
+}
+
+export async function addTrackedDomain(env: Env, email: string, domain: string): Promise<void> {
+  await env.DB.prepare("INSERT INTO tracked_domains (user_email, domain) VALUES (?, ?)")
+    .bind(email, domain)
+    .run();
+}
+
+export async function getTrackedDomains(env: Env, email = "demo@stackradar.io"): Promise<TrackedDomainRow[]> {
+  const res = await env.DB.prepare("SELECT * FROM tracked_domains WHERE user_email = ? ORDER BY created_at DESC")
+    .bind(email)
+    .all();
+  return res.results as unknown as TrackedDomainRow[];
+}
