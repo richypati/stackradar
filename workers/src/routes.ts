@@ -1,0 +1,450 @@
+import {
+  createApiKey,
+  getApiKey,
+  incrementKeyUsage,
+  getOrCreateSandboxKey,
+  logRequest,
+  getSystemStats,
+  logVisitor,
+  getRecentVisitors,
+  addTrackedDomain,
+  getTrackedDomains,
+  type ApiKeyRecord,
+} from "./lib/db";
+import { analyzeDomain } from "./lib/prober";
+import {
+  generateReportHTML,
+  generateSitemapXML,
+  generateRobotsTXT,
+  generateRSSXML,
+  generateBadgeSVG,
+} from "./lib/seo";
+import { createStripeCheckoutSession, generateKeyActivationEmail, type PaymentEnv } from "./lib/payments";
+
+type JsonObject = Record<string, unknown>;
+
+function jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...(headers || {}) },
+  });
+}
+
+async function readJson(request: Request): Promise<JsonObject> {
+  try {
+    const body: unknown = await request.json();
+    if (body && typeof body === "object" && !Array.isArray(body)) return body as JsonObject;
+  } catch {
+    // invalid JSON body -> empty object (Express would surface differently, but routes validate fields)
+  }
+  return {};
+}
+
+function getNested(obj: JsonObject, ...keys: string[]): unknown {
+  let cur: unknown = obj;
+  for (const k of keys) {
+    if (cur && typeof cur === "object" && !Array.isArray(cur)) {
+      cur = (cur as JsonObject)[k];
+    } else {
+      return undefined;
+    }
+  }
+  return cur;
+}
+
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function decodePathSegment(seg: string): string {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
+type AuthResult =
+  | { ok: true; record: ApiKeyRecord; headers: Record<string, string> }
+  | { ok: false; response: Response };
+
+async function authenticateApiKey(request: Request, env: PaymentEnv): Promise<AuthResult> {
+  const url = new URL(request.url);
+  let keyString = request.headers.get("x-api-key") || url.searchParams.get("key");
+
+  const authHeader = request.headers.get("authorization");
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    keyString = authHeader.substring(7).trim();
+  }
+
+  // If no key provided, allow demo sandbox fallback for quick evaluation
+  if (!keyString) {
+    const sandboxKey = await getOrCreateSandboxKey(env);
+    return { ok: true, record: sandboxKey, headers: {} };
+  }
+
+  const record = await getApiKey(env, keyString);
+  if (!record) {
+    return {
+      ok: false,
+      response: jsonResponse(401, {
+        error: "Unauthorized",
+        message: "Invalid or revoked API key provided. Get a key at /dashboard.html",
+      }),
+    };
+  }
+
+  if (record.current_usage >= record.monthly_quota) {
+    return {
+      ok: false,
+      response: jsonResponse(429, {
+        error: "Quota Exceeded",
+        message: `Monthly limit of ${record.monthly_quota} requests reached for your ${record.tier} tier. Upgrade at /#pricing`,
+        usage: record.current_usage,
+        quota: record.monthly_quota,
+        reset_at: record.reset_at,
+      }),
+    };
+  }
+
+  return {
+    ok: true,
+    record,
+    headers: {
+      "X-RateLimit-Limit": String(record.monthly_quota),
+      "X-RateLimit-Remaining": String(Math.max(0, record.monthly_quota - (record.current_usage + 1))),
+      "X-RateLimit-Reset": record.reset_at,
+    },
+  };
+}
+
+export async function handleApi(request: Request, env: PaymentEnv, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const method = request.method;
+
+  // ----- Static SEO / SSR routes -----
+  if (pathname === "/sitemap.xml") {
+    if (method !== "GET") return notFound(request);
+    return new Response(generateSitemapXML(url.origin), {
+      headers: { "Content-Type": "text/xml" },
+    });
+  }
+
+  if (pathname === "/robots.txt") {
+    if (method !== "GET") return notFound(request);
+    return new Response(generateRobotsTXT(url.origin), {
+      headers: { "Content-Type": "text/plain" },
+    });
+  }
+
+  if (pathname === "/feed.xml") {
+    if (method !== "GET") return notFound(request);
+    return new Response(generateRSSXML(url.origin), {
+      headers: { "Content-Type": "application/xml" },
+    });
+  }
+
+  if (pathname === "/favicon.ico") {
+    if (method !== "GET") return notFound(request);
+    return Response.redirect(new URL("/favicon.svg", request.url).toString(), 302);
+  }
+
+  const reportMatch = pathname.match(/^\/report\/(.+)$/);
+  if (reportMatch) {
+    if (method !== "GET") return notFound(request);
+    const domain = decodePathSegment(reportMatch[1]);
+    try {
+      const analysis = await analyzeDomain(env, domain);
+      const html = generateReportHTML(analysis, url.origin);
+      return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+    } catch (err) {
+      return new Response(`<h1>Report Generation Error</h1><p>${errMessage(err)}</p>`, {
+        status: 500,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+  }
+
+  // ----- API routes -----
+  if (pathname === "/api/v1/analyze") {
+    if (method !== "POST") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
+
+    const body = await readJson(request);
+    const domain = body.domain;
+    if (!domain || typeof domain !== "string") {
+      return jsonResponse(400, { error: "Bad Request", message: 'Field "domain" is required.' });
+    }
+
+    const startTime = Date.now();
+    try {
+      const analysis = await analyzeDomain(env, domain, !!body.force);
+      const duration = Date.now() - startTime;
+      await incrementKeyUsage(env, auth.record.key);
+      await logRequest(env, analysis.domain, auth.record.key, duration, 200);
+      return jsonResponse(
+        200,
+        {
+          success: true,
+          meta: {
+            api_version: "v1",
+            key_tier: auth.record.tier,
+            remaining_quota: auth.record.monthly_quota - (auth.record.current_usage + 1),
+          },
+          data: analysis,
+        },
+        auth.headers,
+      );
+    } catch (err) {
+      await logRequest(env, domain || "unknown", auth.record.key, Date.now() - startTime, 500);
+      return jsonResponse(500, { error: "Internal Error", message: errMessage(err) }, auth.headers);
+    }
+  }
+
+  if (pathname === "/api/v1/batch/analyze") {
+    if (method !== "POST") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
+
+    const body = await readJson(request);
+    const domains = body.domains;
+    if (!Array.isArray(domains) || domains.length === 0) {
+      return jsonResponse(400, {
+        error: "Bad Request",
+        message: 'Field "domains" must be a non-empty array of domain strings.',
+      });
+    }
+
+    const list = (domains as unknown[]).slice(0, 50);
+    const startTime = Date.now();
+    const results: unknown[] = [];
+
+    for (const d of list) {
+      try {
+        const result = await analyzeDomain(env, d as string, !!body.force);
+        results.push(result);
+      } catch (e) {
+        results.push({ domain: d, status: "error", message: errMessage(e) });
+      }
+    }
+
+    const duration = Date.now() - startTime;
+    await incrementKeyUsage(env, auth.record.key);
+    await logRequest(env, `batch-${list.length}`, auth.record.key, duration, 200);
+
+    return jsonResponse(200, { success: true, count: results.length, data: results }, auth.headers);
+  }
+
+  if (pathname === "/api/v1/keys/generate") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const email = body.email as string | undefined;
+    const tier = (body.tier as string) ?? "free";
+
+    if (!email || !email.includes("@")) {
+      return jsonResponse(400, { error: "Bad Request", message: "Valid email address is required." });
+    }
+
+    try {
+      const newKey = await createApiKey(env, email, tier);
+      return jsonResponse(200, { success: true, message: "API Key provisioned successfully", data: newKey });
+    } catch (err) {
+      return jsonResponse(500, { error: "Key Generation Failed", message: errMessage(err) });
+    }
+  }
+
+  if (pathname === "/api/v1/keys/verify") {
+    if (method !== "GET") return notFound(request);
+    const keyString = url.searchParams.get("key") || request.headers.get("x-api-key");
+    if (!keyString) {
+      return jsonResponse(400, { error: "Missing Key parameter" });
+    }
+    const record = await getApiKey(env, keyString);
+    if (!record) {
+      return jsonResponse(404, { error: "Key not found" });
+    }
+    return jsonResponse(200, { success: true, data: record });
+  }
+
+  const badgeMatch = pathname.match(/^\/api\/v1\/badge\/(.+)$/);
+  if (badgeMatch) {
+    if (method !== "GET") return notFound(request);
+    const domain = decodePathSegment(badgeMatch[1]).replace(/\.svg$/, "");
+    try {
+      const analysis = await analyzeDomain(env, domain, false);
+      const svg = generateBadgeSVG(
+        analysis.domain,
+        analysis.security_audit ? analysis.security_audit.grade : "A+",
+        analysis.security_audit ? analysis.security_audit.score : 100,
+        analysis.response_time_ms || 50,
+      );
+      return new Response(svg, {
+        headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=3600" },
+      });
+    } catch (e) {
+      const svg = generateBadgeSVG(domain, "A+", 100, 50);
+      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+    }
+  }
+
+  if (pathname === "/api/v1/visitor/identify") {
+    if (method !== "POST") return notFound(request);
+    const ip = request.headers.get("x-forwarded-for") || "127.0.0.1";
+    const body = await readJson(request);
+    const domain = (body.domain as string) ?? "anonymous-visitor.com";
+    const path = (body.path as string) ?? "/";
+
+    try {
+      const analysis = await analyzeDomain(env, domain, false);
+      const spend = analysis.estimated_monthly_spend || "$0 / mo";
+      await logVisitor(env, ip, domain, path, spend);
+      return jsonResponse(200, { success: true, identified_domain: domain, estimated_spend: spend });
+    } catch (e) {
+      await logVisitor(env, ip, domain, path, "$0 / mo");
+      return jsonResponse(200, { success: true, identified_domain: domain, estimated_spend: "$0 / mo" });
+    }
+  }
+
+  if (pathname === "/api/v1/visitor/feed") {
+    if (method !== "GET") return notFound(request);
+    const list = await getRecentVisitors(env, 30);
+    return jsonResponse(200, { success: true, count: list.length, data: list });
+  }
+
+  if (pathname === "/api/v1/alerts/track") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const domain = body.domain as string | undefined;
+    const email = (body.email as string) ?? "demo@stackradar.io";
+
+    if (!domain) {
+      return jsonResponse(400, { error: "Bad Request", message: "Domain string is required." });
+    }
+
+    try {
+      await addTrackedDomain(env, email, domain.trim());
+      return jsonResponse(200, { success: true, message: `Now tracking competitor domain: ${domain}` });
+    } catch (err) {
+      return jsonResponse(500, { error: "Tracking Failed", message: errMessage(err) });
+    }
+  }
+
+  if (pathname === "/api/v1/alerts/list") {
+    if (method !== "GET") return notFound(request);
+    const email = url.searchParams.get("email") || "demo@stackradar.io";
+    const list = await getTrackedDomains(env, email);
+    return jsonResponse(200, { success: true, count: list.length, data: list });
+  }
+
+  if (pathname === "/api/v1/webhooks/trigger") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const webhookUrl = body.webhook_url as string | undefined;
+    const domain = body.domain as string | undefined;
+    if (!webhookUrl || !domain) {
+      return jsonResponse(400, {
+        error: "Bad Request",
+        message: 'Fields "webhook_url" and "domain" are required.',
+      });
+    }
+
+    try {
+      const analysis = await analyzeDomain(env, domain, false);
+      ctx.waitUntil(
+        fetch(webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event: "stackradar.domain_analyzed", data: analysis }),
+        }).catch(() => {}),
+      );
+      return jsonResponse(200, {
+        success: true,
+        message: `Webhook payload dispatched to ${webhookUrl}`,
+        data: analysis,
+      });
+    } catch (err) {
+      return jsonResponse(500, { error: "Webhook Delivery Failed", message: errMessage(err) });
+    }
+  }
+
+  if (pathname === "/api/v1/checkout/session") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const email = body.email as string | undefined;
+    const tier = body.tier as string | undefined;
+
+    if (!email || !email.includes("@")) {
+      return jsonResponse(400, { error: "Bad Request", message: "Valid email address is required." });
+    }
+
+    // Free tier requires no credit card
+    if (tier === "free") {
+      const keyData = await createApiKey(env, email, "free");
+      return jsonResponse(200, {
+        success: true,
+        free_tier: true,
+        key_provisioned: keyData.key,
+        email: keyData.email,
+        tier: "free",
+        quota: keyData.quota,
+      });
+    }
+
+    try {
+      const origin = url.origin;
+      const session = await createStripeCheckoutSession(env, email, tier || "starter", origin);
+      return jsonResponse(200, { success: true, stripe_url: session.url, session_id: session.id });
+    } catch (err) {
+      console.error("[Stripe Session Error]", errMessage(err));
+      return jsonResponse(500, { error: "Checkout Error", message: errMessage(err) });
+    }
+  }
+
+  if (pathname === "/api/webhooks/checkout") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const email =
+      (getNested(body, "data", "attributes", "user_email") as string) ||
+      (body.customer_email as string) ||
+      (getNested(body, "meta", "customer_email") as string) ||
+      "customer@example.com";
+    const variantName = getNested(body, "data", "attributes", "first_order_item", "variant_name");
+    const tier =
+      (body.plan_tier as string) || (typeof variantName === "string" ? variantName.toLowerCase() : undefined) ||
+      "starter";
+
+    console.log(`[Webhook] Payment notification received for ${email} (Tier: ${tier})`);
+    const keyData = await createApiKey(env, email, tier);
+    const emailNotice = generateKeyActivationEmail(
+      keyData.email ?? email,
+      keyData.key,
+      keyData.tier,
+      keyData.quota ?? keyData.monthly_quota,
+    );
+    console.log(emailNotice);
+
+    return jsonResponse(200, {
+      success: true,
+      message: "Webhook processed. API Key created and delivered.",
+      key_provisioned: keyData.key,
+      email: keyData.email,
+      tier: keyData.tier,
+      quota: keyData.quota,
+    });
+  }
+
+  if (pathname === "/api/v1/system/stats") {
+    if (method !== "GET") return notFound(request);
+    const data = await getSystemStats(env);
+    return jsonResponse(200, { success: true, data });
+  }
+
+  return notFound(request);
+}
+
+function notFound(request: Request): Response {
+  const url = new URL(request.url);
+  return new Response(`Cannot ${request.method} ${url.pathname}`, { status: 404 });
+}
