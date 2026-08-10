@@ -48,6 +48,10 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
   const domain = escapeHTML(analysis.domain);
   const serverHeader = escapeHTML(analysis.server_header || 'Hidden');
   
+  const techStackDescription = analysis.tech_stack.length > 0
+    ? analysis.tech_stack.map(t => escapeHTML(t.name)).join(', ')
+    : 'No public client-side framework detected or headers hidden for privacy.';
+
   const techBadges = analysis.tech_stack.length > 0
     ? analysis.tech_stack.map(t => `<span class="tech-tag"><span class="tech-icon">⚡</span> ${escapeHTML(t.name)} <small>(${escapeHTML(t.category)})</small></span>`).join('')
     : '<div class="no-tech">No public client-side framework detected or headers hidden for privacy.</div>';
@@ -74,6 +78,8 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
   <meta property="og:description" content="Detected ${analysis.tech_count} technologies on ${domain}. Security Grade: ${analysis.security_audit.grade} (${analysis.security_audit.score}/100).">
   <meta property="og:type" content="article">
   <meta property="og:url" content="${baseUrl}/report/${domain}">
+  <meta property="og:image" content="${baseUrl}/api/v1/badge/${domain}.svg">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/style.css">
   <script type="application/ld+json">
   {
@@ -81,7 +87,16 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
     "@type": "TechArticle",
     "headline": "${domain} Technology Stack Audit",
     "description": "Tech stack detection and security inspection for ${domain}",
-    "author": { "@type": "Organization", "name": "StackRadar" }
+    "datePublished": "${analysis.analyzed_at}",
+    "dateModified": "${analysis.analyzed_at}",
+    "author": { "@type": "Organization", "name": "StackRadar" },
+    "publisher": {
+      "@type": "Organization",
+      "name": "StackRadar",
+      "logo": { "@type": "ImageObject", "url": "${baseUrl}/favicon.svg" }
+    },
+    "mainEntityOfPage": { "@type": "WebPage", "@id": "${baseUrl}/report/${domain}" },
+    "about": { "@type": "Thing", "name": "${domain} technology stack", "description": "${techStackDescription}" }
   }
   </script>
 </head>
