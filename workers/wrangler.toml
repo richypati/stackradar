@@ -8,7 +8,7 @@ crons = ["*/30 * * * *", "0 * * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "stackradar-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "5c3f18e8-c3cf-4d6f-918d-7c9995f9e463"
 
 [assets]
 directory = "./public"
