@@ -37,7 +37,7 @@
     </div>
   </div>
 
-  <a href="https://hopeful-chandrasekhar.vercel.app/dashboard.html" target="_blank" class="btn">Open StackRadar Dashboard →</a>
+  <a href="https://stackradar.stackradarapp.workers.dev/dashboard.html" target="_blank" class="btn">Open StackRadar Dashboard →</a>
 
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
@@ -49,7 +49,7 @@
         const domain = url.hostname.replace(/^www\./, '');
         document.getElementById('ext-domain').textContent = domain;
 
-        const res = await fetch(`https://hopeful-chandrasekhar.vercel.app/api/v1/analyze`, {
+        const res = await fetch(`https://stackradar.stackradarapp.workers.dev/api/v1/analyze`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ domain })
