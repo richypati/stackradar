@@ -3381,6 +3381,142 @@ export const SIGNATURES: TechSignature[] = [
     headers: {},
     source: 'vendor docs',
     evidence: ['commercetools.com']
+  },
+
+  // Databases
+  {
+    name: 'PlanetScale',
+    category: 'Database',
+    icon: 'planetscale',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/planetscale\.com/],
+    headers: { 'server': /planetscale/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['planetscale.com', 'server: planetscale']
+  },
+  {
+    name: 'Neon',
+    category: 'Database',
+    icon: 'neon',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/neon\.tech/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['neon.tech', 'neon']
+  },
+  {
+    name: 'CockroachDB',
+    category: 'Database',
+    icon: 'cockroachdb',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/cockroachdb/],
+    headers: { 'server': /CockroachDB/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['server: CockroachDB', 'cockroachlabs.com']
+  },
+  {
+    name: 'MongoDB Atlas',
+    category: 'Database',
+    icon: 'mongodb',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/cloud\.mongodb\.com/, /\.mongodb\.net/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cloud.mongodb.com', 'xxxx.mongodb.net']
+  },
+  {
+    name: 'Hasura',
+    category: 'Database',
+    icon: 'hasura',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/hasura/],
+    headers: { 'x-hasura-admin-secret': /.*/ },
+    source: 'public response headers + vendor docs',
+    evidence: ['x-hasura-admin-secret', 'hasura.io']
+  },
+  {
+    name: 'PostgreSQL',
+    category: 'Database',
+    icon: 'postgresql',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /PostgreSQL\/?[0-9.]*/i, 'via': /PostgreSQL/i },
+    source: 'public response headers',
+    evidence: ['server: PostgreSQL 15', 'via: 1.1 PostgreSQL']
+  },
+
+  // Chat & Support
+  {
+    name: 'Drift',
+    category: 'Customer Support',
+    icon: 'drift',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/drift\.com/, /cdn\.drift\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.drift.com/embed/xxx/drift.js', 'drift.com']
+  },
+  {
+    name: 'Crisp',
+    category: 'Customer Support',
+    icon: 'crisp',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/crisp\.chat/, /client\.crisp\.chat/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['client.crisp.chat/l.js', 'crisp.chat']
+  },
+  {
+    name: 'Tawk.to',
+    category: 'Customer Support',
+    icon: 'tawkto',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/tawk\.to/, /tawkto/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['embed.tawk.to/xxxx/default', 'tawk.to']
+  },
+  {
+    name: 'LiveChat',
+    category: 'Customer Support',
+    icon: 'livechat',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/livechat\.com/, /cdn\.livechatinc\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.livechatinc.com/tracking.js', 'livechat.com']
+  },
+  {
+    name: 'Olark',
+    category: 'Customer Support',
+    icon: 'olark',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/olark\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['static.olark.com/jsclient/loader1.js', 'olark.com']
+  },
+  {
+    name: 'Zendesk',
+    category: 'Customer Support',
+    icon: 'zendesk',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/zendesk\.com/, /static\.zdassets\.com/, /widget\.zopim\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['static.zdassets.com/web_widget/xxx', 'zendesk.com']
   }
 ];
 
