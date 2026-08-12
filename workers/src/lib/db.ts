@@ -140,30 +140,31 @@ export async function getOrCreateSandboxKey(env: Env): Promise<ApiKeyRecord> {
 }
 
 export async function getCachedDomain(env: Env, domain: string): Promise<CachedDomain | null> {
-  const row = (await env.DB.prepare("SELECT * FROM domain_cache WHERE domain = ? AND expires_at > CURRENT_TIMESTAMP")
-    .bind(domain.toLowerCase().trim())
-    .first()) as { data: string } | null;
+  const row = (await env.DB.prepare(
+    "SELECT * FROM domain_cache WHERE domain = ? AND expires_at > ?"
+  )
+    .bind(domain.toLowerCase().trim(), new Date().toISOString())
+    .first()) as { data: string; updated_at: string } | null;
   if (!row) return null;
   try {
-    return JSON.parse(row.data) as CachedDomain;
+    return { ...(JSON.parse(row.data) as CachedDomain), updated_at: row.updated_at };
   } catch {
     return null;
   }
 }
 
 export async function cacheDomain(env: Env, domain: string, data: unknown, ttlSeconds = 86400): Promise<void> {
+  const now = new Date().toISOString();
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   const domainClean = domain.toLowerCase().trim();
   const jsonStr = JSON.stringify(data);
 
   await env.DB.prepare(
     `INSERT INTO domain_cache (domain, data, updated_at, expires_at)
-     VALUES (?, ?, CURRENT_TIMESTAMP, ?)
+     VALUES (?, ?, ?, ?)
      ON CONFLICT(domain) DO UPDATE SET
-       data = excluded.data,
-       updated_at = CURRENT_TIMESTAMP,
-       expires_at = excluded.expires_at`
-  ).bind(domainClean, jsonStr, expiresAt).run();
+       data = excluded.data, updated_at = excluded.updated_at, expires_at = excluded.expires_at`
+  ).bind(domainClean, jsonStr, now, expiresAt).run();
 }
 
 export async function logRequest(env: Env, domain: string, apiKey: string, responseTimeMs: number, statusCode = 200): Promise<void> {
@@ -174,7 +175,9 @@ export async function logRequest(env: Env, domain: string, apiKey: string, respo
 }
 
 export async function cleanExpiredCache(env: Env): Promise<number> {
-  const res = await env.DB.prepare("DELETE FROM domain_cache WHERE expires_at < CURRENT_TIMESTAMP").run();
+  const res = await env.DB.prepare("DELETE FROM domain_cache WHERE expires_at < ?")
+    .bind(new Date().toISOString())
+    .run();
   return (res.meta.changes as number) ?? 0;
 }
 

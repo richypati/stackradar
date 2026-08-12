@@ -25,6 +25,14 @@ describe("prober", () => {
     expect(result).not.toHaveProperty("contact_emails");
   });
 
+  it("cached result exposes data age and next refresh time", async () => {
+    await analyzeDomain(env, "example.com"); // fresh scan, cache miss
+    const second = await analyzeDomain(env, "example.com"); // cache hit
+    expect(second.cached).toBe(true);
+    expect(typeof second.data_age_ms).toBe("number");
+    expect(new Date(second.next_refresh_at) > new Date(second.scanned_at)).toBe(true);
+  });
+
   it("security audit is labeled as header inspection", () => {
     const audit = evaluateSecurity({}, null);
     expect(audit.assessment_type).toBe("header_inspection");

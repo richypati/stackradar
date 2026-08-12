@@ -16,6 +16,12 @@ describe("db", () => {
     expect(cached?.domain).toBe("example.com");
   });
 
+  it("does not return expired cache entries", async () => {
+    await cacheDomain(env, "expired-example.com", { domain: "expired-example.com" }, -60);
+    const cached = await getCachedDomain(env, "expired-example.com");
+    expect(cached).toBeNull();
+  });
+
   it("logs and lists visitors", async () => {
     await logVisitor(env, "198.51.100.42", "stripe.com", "/pricing", "$4,800 / mo");
     const visitors = await getRecentVisitors(env, 5);

@@ -52,6 +52,9 @@ export interface AnalysisResult {
   server_header: string;
   analyzed_at: string;
   cached: boolean;
+  data_age_ms: number;
+  scanned_at: string;
+  next_refresh_at: string;
 }
 
 export function isSafeDomain(domain: string): boolean {
@@ -214,7 +217,14 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
   if (!forceRefresh) {
     const cached = await getCachedDomain(env, domain);
     if (cached) {
-      return { ...(cached as unknown as AnalysisResult), cached: true };
+      const scanned = new Date(cached.updated_at as string).getTime();
+      const age = Date.now() - scanned;
+      return {
+        ...(cached as unknown as AnalysisResult), cached: true,
+        data_age_ms: age,
+        scanned_at: new Date(scanned).toISOString(),
+        next_refresh_at: new Date(scanned + 86400_000).toISOString(),
+      };
     }
   }
 
@@ -241,6 +251,9 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
     server_header: res.headers["server"] || "Protected / Hidden",
     analyzed_at: new Date().toISOString(),
     cached: false,
+    data_age_ms: 0,
+    scanned_at: new Date().toISOString(),
+    next_refresh_at: new Date(Date.now() + 86400_000).toISOString(),
   };
 
   // Save to DB cache for 24 hours
