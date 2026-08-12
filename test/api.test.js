@@ -37,6 +37,7 @@ const TEST_DB = path.join(os.tmpdir(), `stackradar-api-${process.pid}.db`);
 const Database = require('better-sqlite3');
 
 let serverProc = null;
+let serverStdout = '';
 let passed = 0;
 let failed = 0;
 const failures = [];
@@ -66,11 +67,13 @@ function test(name, fn) {
 // ------------------------------------------------------------------
 async function startServer(extraEnv = {}) {
   log(`🚀 Booting API test server on port ${TEST_PORT}...`);
+  serverStdout = '';
   serverProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     cwd: ROOT,
     env: { ...process.env, PORT: String(TEST_PORT), DB_PATH: TEST_DB, ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe']
   });
+  serverProc.stdout.on('data', d => { serverStdout += String(d); });
   serverProc.stderr.on('data', d => process.stderr.write(`[server] ${d}`));
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
@@ -184,6 +187,27 @@ async function testSystem() {
       assert.strictEqual(json.success, true, `${p} should return success`);
       assert.ok(Array.isArray(json.data), `${p} should return a data array`);
     }
+  });
+
+  await test('sandbox system usage/webhooks never leak another customer data (C1)', async () => {
+    const victimEmail = `victim_${Date.now()}@test.io`;
+    const conn = new Database(TEST_DB);
+    conn.prepare("INSERT INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at) VALUES (?, ?, 'pro', 100000, 0, ?)")
+      .run(victimEmail, `sr_live_victim_${Date.now()}`, new Date(Date.now() + 86400000).toISOString());
+    conn.prepare("INSERT INTO webhook_logs (domain, webhook_url, status, owner_email, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run('victim.example.com', 'https://victim.example.com/secret-hook', 200, victimEmail, new Date().toISOString());
+    conn.prepare("INSERT INTO webhook_logs (domain, webhook_url, status, owner_email, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run('demo.example.com', 'https://demo.example.com/ok-hook', 200, 'demo@stackradar.io', new Date().toISOString());
+    conn.close();
+
+    const usage = await (await fetch(`${BASE_URL}/api/v1/system/usage`)).json();
+    assert.ok(usage.data.length > 0, 'sandbox usage should still list demo rows');
+    assert.ok(usage.data.every(r => r.user_email === 'demo@stackradar.io'), 'sandbox usage must only contain demo rows');
+    assert.ok(!usage.data.some(r => r.user_email === victimEmail), 'sandbox usage must not leak the victim key');
+
+    const webhooks = await (await fetch(`${BASE_URL}/api/v1/system/webhooks`)).json();
+    assert.ok(!webhooks.data.some(r => (r.webhook_url || '').includes('victim.example.com')), 'sandbox webhooks must not leak the victim webhook_url');
+    assert.ok(webhooks.data.some(r => (r.webhook_url || '').includes('demo.example.com')), 'sandbox webhooks should still include demo rows');
   });
 
   await test('static pages serve 200 HTML', async () => {
@@ -500,6 +524,31 @@ async function testAlerts() {
   await test('rejects track request without domain', async () => {
     const res = await jpost('/api/v1/alerts/track', {});
     assert.strictEqual(res.status, 400);
+  });
+
+  await test('anonymous alerts/track never attributes ownership to a body email (I2)', async () => {
+    const victimEmail = `victim_alerts_${Date.now()}@test.io`;
+    const track = await jpost('/api/v1/alerts/track', {
+      domain: 'attacker-owned.example.com',
+      email: victimEmail,
+      webhook_url: 'https://evil.example.com/hook'
+    });
+    assert.strictEqual(track.status, 200);
+
+    const conn = new Database(TEST_DB);
+    const row = conn.prepare('SELECT user_email, owner_email FROM tracked_domains WHERE domain = ?').get('attacker-owned.example.com');
+    conn.close();
+    assert.ok(row, 'tracked domain should exist');
+    assert.strictEqual(row.owner_email, 'demo@stackradar.io', 'owner must be the demo sandbox owner on the anonymous path');
+    assert.strictEqual(row.user_email, victimEmail, 'body email may remain the row user_email');
+
+    const gen = await jpost('/api/v1/keys/generate', { email: victimEmail, tier: 'free' });
+    const victimKey = (await gen.json()).data.key;
+    const victimList = await (await fetch(`${BASE_URL}/api/v1/alerts/list`, { headers: { 'x-api-key': victimKey } })).json();
+    assert.ok(!victimList.data.some(d => d.domain === 'attacker-owned.example.com'), 'victim list must not show the attacker-owned row');
+
+    const sandboxList = await (await fetch(`${BASE_URL}/api/v1/alerts/list`)).json();
+    assert.ok(sandboxList.data.some(d => d.domain === 'attacker-owned.example.com'), 'demo sandbox owner should see the row');
   });
 }
 
@@ -1038,6 +1087,24 @@ async function testIntegrations() {
         assert.match(json.message, /objectType/i);
       }
     });
+
+    await test('integration endpoints reject an invalid API key with 401', async () => {
+      for (const p of ['/api/v1/integrations/hubspot', '/api/v1/integrations/salesforce']) {
+        const res = await jpost(p, { objectType: 'company', domain: 'vercel.com' }, { 'x-api-key': 'sr_live_bogus_0000' });
+        assert.strictEqual(res.status, 401, `${p} should be 401 for a bogus key`);
+        const json = await res.json();
+        assert.strictEqual(json.error, 'Unauthorized');
+      }
+    });
+
+    await test('integration endpoints reject an unsupported objectType with 400', async () => {
+      for (const p of ['/api/v1/integrations/hubspot', '/api/v1/integrations/salesforce']) {
+        const res = await jpost(p, { objectType: 'deal', domain: 'vercel.com' });
+        assert.strictEqual(res.status, 400, `${p} should be 400 for objectType=deal`);
+        const json = await res.json();
+        assert.match(json.message, /objectType/i);
+      }
+    });
   } finally {
     await stopServer();
     for (const k of Object.keys(prevEnv)) {
@@ -1182,6 +1249,14 @@ async function testPaymentWebhooks() {
     const json = await res.json();
     assert.strictEqual(json.success, true);
     assert.strictEqual(json.email, 'customer@example.com');
+  });
+
+  await test('checkout webhook never logs the raw provisioned key (bonus)', async () => {
+    const res = await jpost('/api/webhooks/checkout', { customer_email: 'log-redact@webhook.io', plan_tier: 'pro' });
+    const json = await res.json();
+    assert.ok(json.key_provisioned.startsWith('sr_live_'), 'response must still carry the key for the caller');
+    assert.ok(serverStdout.includes('Key provisioned for'), 'redacted log line should be present');
+    assert.ok(!serverStdout.includes(json.key_provisioned), 'the raw API key must never be logged');
   });
 }
 
@@ -1366,6 +1441,19 @@ async function testSeoEndpoints() {
     assert.ok(rss.includes('<rss version="2.0">'), 'feed should be RSS 2.0');
     assert.ok(rss.includes('/report/'), 'feed should include report links');
   });
+
+  await test('report and feed use honest header-check wording (I6)', async () => {
+    const report = await (await fetch(`${BASE_URL}/report/vercel.com`)).text();
+    assert.ok(!report.includes('SSL security grade'), 'report must not sell an SSL security grade');
+    assert.ok(!report.includes('Security Grade:'), 'report must not claim a security grade');
+    assert.ok(!report.includes('security inspection'), 'report JSON-LD must not claim a security inspection');
+    assert.ok(report.includes('HTTP security header inspection'), 'report should describe the header inspection');
+    assert.ok(report.includes('HTTP Header Check'), 'report should use header-check wording');
+
+    const rss = await (await fetch(`${BASE_URL}/feed.xml`)).text();
+    assert.ok(rss.includes('HTTP Header Check:'), 'RSS title should be header-check wording');
+    assert.ok(!rss.includes('SSL Security Audit'), 'RSS must not claim an SSL security audit');
+  });
 }
 
 // ------------------------------------------------------------------
@@ -1394,6 +1482,18 @@ async function testExport() {
     const res = await fetch(`${BASE_URL}/api/v1/export/analyses`);
     const csv = await res.text();
     assert.ok(csv.includes('"nginx, ""v1.0"""'), 'comma + quote field should be RFC-quoted with doubled quotes');
+  });
+
+  await test('export neutralizes formula-injection values (=, +, -, @) (I5)', async () => {
+    seedCachedAnalysis('=evil.example.com', new Date().toISOString(), { server_header: '=cmd|calc!A0' });
+    seedCachedAnalysis('-minus.example.com', new Date().toISOString(), { server_header: '@import url()' });
+    const res = await fetch(`${BASE_URL}/api/v1/export/analyses`);
+    assert.strictEqual(res.status, 200);
+    const csv = await res.text();
+    assert.ok(csv.includes("'=cmd|calc!A0"), 'server_header starting with = should be neutralized');
+    assert.ok(csv.includes("'=evil.example.com"), 'domain starting with = should be neutralized');
+    assert.ok(csv.includes("'@import url()"), 'value starting with @ should be neutralized');
+    assert.ok(csv.includes("'-minus.example.com"), 'domain starting with - should be neutralized');
   });
 
   await test('export since filter excludes rows scanned before the cutoff', async () => {
@@ -1451,6 +1551,40 @@ async function testRateLimit() {
       }
       const blocked = await jpost('/api/webhooks/checkout', { customer_email: `rl_wh_over_${Date.now()}@test.io` });
       assert.strictEqual(blocked.status, 429);
+      const json = await blocked.json();
+      assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+    } finally {
+      await stopServer();
+      await startServer();
+    }
+  });
+
+  await test('integration routes are rate limited with the key-generation limiter (429)', async () => {
+    // KEY_GENERATION_RATE_MAX=1 proves the integration routes share the
+    // key-minting budget (fresh server, no credentials -> 502 then 429).
+    await stopServer();
+    await startServer({ KEY_GENERATION_RATE_MAX: '1' });
+    try {
+      const first = await jpost('/api/v1/integrations/hubspot', { objectType: 'company', domain: 'vercel.com' });
+      assert.notStrictEqual(first.status, 429, 'first integration call should be allowed within the limit');
+      const blocked = await jpost('/api/v1/integrations/hubspot', { objectType: 'company', domain: 'vercel.com' });
+      assert.strictEqual(blocked.status, 429, 'second integration call should be rate limited');
+      const json = await blocked.json();
+      assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+    } finally {
+      await stopServer();
+      await startServer();
+    }
+  });
+
+  await test('checkout free-tier key minting is rate limited (429)', async () => {
+    await stopServer();
+    await startServer({ KEY_GENERATION_RATE_MAX: '1' });
+    try {
+      const first = await jpost('/api/v1/checkout/session', { email: 'free-rl@checkout.io', tier: 'free' });
+      assert.strictEqual(first.status, 200, 'first free checkout should be allowed within the limit');
+      const blocked = await jpost('/api/v1/checkout/session', { email: 'free-rl2@checkout.io', tier: 'free' });
+      assert.strictEqual(blocked.status, 429, 'second free checkout should be rate limited');
       const json = await blocked.json();
       assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
     } finally {

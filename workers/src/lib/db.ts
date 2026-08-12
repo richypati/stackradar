@@ -510,13 +510,20 @@ export interface WebhookLogRow {
   domain: string;
   webhook_url: string;
   status: number;
+  owner_email: string;
   created_at: string;
 }
 
-export async function getKeyUsage(env: Env): Promise<KeyUsageRow[]> {
-  const res = await env.DB.prepare(
-    "SELECT substr(key, 1, 12) || '…' as key, user_email, tier, current_usage, monthly_quota FROM api_keys ORDER BY current_usage DESC LIMIT 50"
-  ).all();
+export async function getKeyUsage(env: Env, owner?: string): Promise<KeyUsageRow[]> {
+  const res = owner
+    ? await env.DB.prepare(
+        "SELECT substr(key, 1, 12) || '…' as key, user_email, tier, current_usage, monthly_quota FROM api_keys WHERE user_email = ? ORDER BY current_usage DESC LIMIT 50"
+      )
+        .bind(owner)
+        .all()
+    : await env.DB.prepare(
+        "SELECT substr(key, 1, 12) || '…' as key, user_email, tier, current_usage, monthly_quota FROM api_keys ORDER BY current_usage DESC LIMIT 50"
+      ).all();
   return res.results as unknown as KeyUsageRow[];
 }
 
@@ -540,15 +547,19 @@ export async function getLatencyTrend(env: Env): Promise<LatencyTrendRow[]> {
   return res.results as unknown as LatencyTrendRow[];
 }
 
-export async function logWebhook(env: Env, domain: string, webhookUrl: string, status: number): Promise<void> {
-  await env.DB.prepare("INSERT INTO webhook_logs (domain, webhook_url, status) VALUES (?, ?, ?)")
-    .bind(domain, webhookUrl, status)
+export async function logWebhook(env: Env, domain: string, webhookUrl: string, status: number, owner?: string): Promise<void> {
+  await env.DB.prepare("INSERT INTO webhook_logs (domain, webhook_url, status, owner_email) VALUES (?, ?, ?, ?)")
+    .bind(domain, webhookUrl, status, owner ?? "demo@stackradar.io")
     .run();
 }
 
-export async function getWebhookLogs(env: Env, limit = 20): Promise<WebhookLogRow[]> {
-  const res = await env.DB.prepare("SELECT * FROM webhook_logs ORDER BY created_at DESC LIMIT ?")
-    .bind(limit)
-    .all();
+export async function getWebhookLogs(env: Env, limit = 20, owner?: string): Promise<WebhookLogRow[]> {
+  const res = owner
+    ? await env.DB.prepare("SELECT * FROM webhook_logs WHERE owner_email = ? ORDER BY created_at DESC LIMIT ?")
+        .bind(owner, limit)
+        .all()
+    : await env.DB.prepare("SELECT * FROM webhook_logs ORDER BY created_at DESC LIMIT ?")
+        .bind(limit)
+        .all();
   return res.results as unknown as WebhookLogRow[];
 }

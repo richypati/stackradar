@@ -16,7 +16,7 @@ import {
   deleteSession,
   type Env,
 } from "../src/lib/db";
-import { runScheduledExport } from "../src/lib/maintenance";
+import { runScheduledExport, dispatchStackChangedWebhook } from "../src/lib/maintenance";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
 import {
@@ -355,6 +355,77 @@ describe("key ownership (accounts)", () => {
     expect(row.owner_email).toBe(email);
     expect(row.user_email).toBe(email);
   });
+
+  it("anonymous alerts/track never attributes ownership to a body email (I2)", async () => {
+    const victim = "victim-alert@test.io";
+    const track = await SELF.fetch(`${BASE}/api/v1/alerts/track`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        domain: "attacker-owned.example.com",
+        email: victim,
+        webhook_url: "https://evil.example.com/hook",
+      }),
+    });
+    expect(track.status).toBe(200);
+
+    const row = (await env.DB.prepare(
+      "SELECT user_email, owner_email FROM tracked_domains WHERE domain = ?"
+    ).bind("attacker-owned.example.com").first()) as { user_email: string; owner_email: string };
+    expect(row.owner_email).toBe("demo@stackradar.io");
+    expect(row.user_email).toBe(victim);
+
+    const victimKey = await createApiKey(env, victim, "free");
+    const victimList = await SELF.fetch(`${BASE}/api/v1/alerts/list`, { headers: { "x-api-key": victimKey.key } });
+    expect(victimList.status).toBe(200);
+    const victimBody = (await victimList.json()) as { data: Array<{ domain: string }> };
+    expect(victimBody.data.some((d) => d.domain === "attacker-owned.example.com")).toBe(false);
+
+    const sandboxList = await SELF.fetch(`${BASE}/api/v1/alerts/list`);
+    const sandboxBody = (await sandboxList.json()) as { data: Array<{ domain: string }> };
+    expect(sandboxBody.data.some((d) => d.domain === "attacker-owned.example.com")).toBe(true);
+  });
+});
+
+describe("system endpoints are scoped to the key owner (C1)", () => {
+  const BASE = "https://stackradar.stackradarapp.workers.dev";
+
+  it("sandbox/no-key usage and webhooks never leak another customer's data", async () => {
+    const victim = "victim-system@test.io";
+    await createApiKey(env, victim, "free");
+    await env.DB.prepare(
+      "INSERT INTO webhook_logs (domain, webhook_url, status, owner_email, created_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("victim.example.com", "https://victim.example.com/secret-hook", 200, victim, new Date().toISOString())
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO webhook_logs (domain, webhook_url, status, owner_email, created_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("demo.example.com", "https://demo.example.com/ok-hook", 200, "demo@stackradar.io", new Date().toISOString())
+      .run();
+
+    const usage = await SELF.fetch(`${BASE}/api/v1/system/usage`);
+    expect(usage.status).toBe(200);
+    const usageBody = (await usage.json()) as { data: Array<{ user_email: string }> };
+    expect(usageBody.data.every((r) => r.user_email === "demo@stackradar.io")).toBe(true);
+    expect(usageBody.data.some((r) => r.user_email === victim)).toBe(false);
+
+    const webhooks = await SELF.fetch(`${BASE}/api/v1/system/webhooks`);
+    expect(webhooks.status).toBe(200);
+    const whBody = (await webhooks.json()) as { data: Array<{ webhook_url: string }> };
+    expect(whBody.data.some((r) => r.webhook_url.includes("victim.example.com"))).toBe(false);
+    expect(whBody.data.some((r) => r.webhook_url.includes("demo.example.com"))).toBe(true);
+  });
+
+  it("a customer key sees only its own usage rows", async () => {
+    const owner = `own-usage-${Date.now()}@test.io`;
+    const key = await createApiKey(env, owner, "free");
+    const res = await SELF.fetch(`${BASE}/api/v1/system/usage`, { headers: { "x-api-key": key.key } });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: Array<{ user_email: string }> };
+    expect(body.data.length).toBeGreaterThan(0);
+    expect(body.data.every((r) => r.user_email === owner)).toBe(true);
+  });
 });
 
 describe("crm integrations", () => {
@@ -395,6 +466,38 @@ describe("crm integrations", () => {
   test("integration endpoints reject a payload missing objectType/domain with 400", async () => {
     for (const p of ["/api/v1/integrations/hubspot", "/api/v1/integrations/salesforce"]) {
       const res = await integrationPost(p, {});
+      expect(res.status, `${p} should be 400`).toBe(400);
+      const body = (await res.json()) as { message: string };
+      expect(body.message).toMatch(/objectType/i);
+    }
+  });
+
+  test("integration endpoints reject an invalid API key with 401", async () => {
+    const res = await handleApi(
+      new Request(`${BASE}/api/v1/integrations/hubspot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": "sr_live_bogus_0000" },
+        body: JSON.stringify({ objectType: "company", domain: "vercel.com" }),
+      }),
+      env as unknown as PaymentEnv,
+      fakeCtx(),
+    );
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("Unauthorized");
+  });
+
+  test("integration endpoints reject an unsupported objectType with 400", async () => {
+    for (const p of ["/api/v1/integrations/hubspot", "/api/v1/integrations/salesforce"]) {
+      const res = await handleApi(
+        new Request(`${BASE}${p}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ objectType: "deal", domain: "vercel.com" }),
+        }),
+        env as unknown as PaymentEnv,
+        fakeCtx(),
+      );
       expect(res.status, `${p} should be 400`).toBe(400);
       const body = (await res.json()) as { message: string };
       expect(body.message).toMatch(/objectType/i);
@@ -509,6 +612,32 @@ describe("scheduled export (warehouse dump)", () => {
   test("scheduled export is a no-op when EXPORT_DEST_URL is unset", async () => {
     const sent = await runScheduledExport(env);
     expect(sent).toBe(0);
+  });
+
+  test("stack-changed webhook dispatch aborts with a 30s timeout and logs a failure (I4)", async () => {
+    const captured: Array<{ init?: RequestInit }> = [];
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => {
+      captured.push({ init });
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+
+    await expect(
+      dispatchStackChangedWebhook(
+        env,
+        "http://127.0.0.1:9/hook",
+        "dispatch-timeout.example.com",
+        ["React"],
+        ["Vue"],
+        "demo@stackradar.io",
+      ),
+    ).resolves.toBeUndefined();
+    expect(captured.length).toBe(1);
+    expect(captured[0].init?.signal).toBeInstanceOf(AbortSignal);
+
+    const log = (await env.DB.prepare(
+      "SELECT status FROM webhook_logs WHERE domain = 'dispatch-timeout.example.com' ORDER BY id DESC LIMIT 1",
+    ).first()) as { status: number } | null;
+    expect(log?.status).toBe(500);
   });
 
   test("scheduled export POSTs JSONL of seeded rows with the Bearer header", async () => {

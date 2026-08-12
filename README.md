@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/badge/version-v6.0.0-blue.svg)](https://github.com/richypati/stackradar/releases/tag/v6.0.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-StackRadar is an autonomous B2B SaaS platform that performs real-time technology stack fingerprinting, estimated monthly software budget calculations ($/mo), SSL security auditing, visitor activity tracking, and competitor tracking.
+StackRadar is an autonomous B2B SaaS platform that performs real-time technology stack fingerprinting, estimated monthly software budget calculations ($/mo), HTTP security header checking, visitor activity tracking, and competitor tracking.
 
 ---
 

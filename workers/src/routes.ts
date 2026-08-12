@@ -52,7 +52,7 @@ import {
   toCsv,
   type ExportAnalysisRow,
 } from "./lib/seo";
-import { createStripeCheckoutSession, generateKeyActivationEmail, verifyWebhookSignature, type PaymentEnv } from "./lib/payments";
+import { createStripeCheckoutSession, verifyWebhookSignature, type PaymentEnv } from "./lib/payments";
 import {
   mapAnalysisToCrmPayload,
   pushToCrm,
@@ -210,8 +210,17 @@ async function authenticateApiKey(request: Request, env: PaymentEnv): Promise<Au
 // CRM Integration Adapters: push an analysis into HubSpot / Salesforce.
 // Errors are non-fatal JSON 502s carrying the provider message. Credentials are
 // validated before any analysis/network work so misconfigured providers fail
-// fast and deterministically.
+// fast and deterministically. The routes are authenticated (sandbox fallback
+// like the rest of the API), key-minting-rate-limited, and only accept the
+// `contact` / `company` object types so callers cannot push junk into a
+// customer's CRM or trigger unbounded analysis.
 async function handleIntegrationPush(request: Request, env: PaymentEnv, provider: CrmProvider): Promise<Response> {
+  if (!(await checkRateLimit(env, `keys:generate:${requestIp(request)}`, KEY_GENERATION_RATE_MAX, HOUR_MS))) {
+    return rateLimited();
+  }
+  const auth = await authenticateApiKey(request, env);
+  if (!auth.ok) return auth.response;
+
   const ienv = env as unknown as IntegrationsEnv;
   const body = await readJson(request);
   const objectType = body.objectType;
@@ -219,6 +228,9 @@ async function handleIntegrationPush(request: Request, env: PaymentEnv, provider
 
   if (typeof objectType !== "string" || !objectType.trim() || typeof domain !== "string" || !domain.trim()) {
     return jsonResponse(400, { error: "Bad Request", message: 'Fields "objectType" and "domain" are required.' });
+  }
+  if (!["contact", "company"].includes(objectType.trim().toLowerCase())) {
+    return jsonResponse(400, { error: "Bad Request", message: 'Field "objectType" must be "contact" or "company".' });
   }
 
   const credentials =
@@ -238,10 +250,10 @@ async function handleIntegrationPush(request: Request, env: PaymentEnv, provider
         ? { objectType, token: ienv.HUBSPOT_API_KEY, baseUrl: ienv.HUBSPOT_API_URL }
         : { objectType, token: ienv.SALESFORCE_TOKEN, instance: ienv.SALESFORCE_INSTANCE };
     const result = await pushToCrm(provider, payload, config);
-    await logWebhook(env, domain, `${provider}://${objectType}`, result.status);
+    await logWebhook(env, domain, `${provider}://${objectType}`, result.status, auth.record.user_email);
     return jsonResponse(200, { success: true, status: result.status });
   } catch (err) {
-    await logWebhook(env, domain, `${provider}://${objectType}`, 502);
+    await logWebhook(env, domain, `${provider}://${objectType}`, 502, auth.record.user_email);
     return jsonResponse(502, { error: `${provider} Push Failed`, message: errMessage(err) });
   }
 }
@@ -683,6 +695,10 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     const domain = body.domain as string | undefined;
     const sessionUser = await getSessionUser(request, env);
     const email = sessionUser ? sessionUser.email : ((body.email as string) ?? "demo@stackradar.io");
+    // Ownership is never attacker-controlled: without a session the row is
+    // owned by the demo sandbox owner (the body email may remain the row's
+    // user_email for display, but the cron only honors owner_email).
+    const owner = sessionUser ? sessionUser.email : "demo@stackradar.io";
     const webhookUrl = (body.webhook_url as string) || undefined;
 
     if (!domain) {
@@ -691,7 +707,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
     try {
       const normalized = domain.trim();
-      await addTrackedDomain(env, email, normalized, webhookUrl, sessionUser ? sessionUser.email : undefined);
+      await addTrackedDomain(env, email, normalized, webhookUrl, owner);
       try {
         await checkTrackedDomainForChanges(env, email, normalized);
       } catch (err) {
@@ -774,8 +790,12 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       return jsonResponse(400, { error: "Bad Request", message: "Valid email address is required." });
     }
 
-    // Free tier requires no credit card
+    // Free tier requires no credit card. Key minting is rate limited per IP
+    // (same budget as keys/generate) so the free tier cannot be farmed.
     if (tier === "free") {
+      if (!(await checkRateLimit(env, `keys:generate:${requestIp(request)}`, KEY_GENERATION_RATE_MAX, HOUR_MS))) {
+        return rateLimited();
+      }
       const keyData = await createApiKey(env, email, "free", sessionUser?.id ?? null);
       if (sessionUser) {
         await appendAuditLog(env, {
@@ -841,13 +861,9 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
     console.log(`[Webhook] Payment notification received for ${email} (Tier: ${tier})`);
     const keyData = await createApiKey(env, email, tier);
-    const emailNotice = generateKeyActivationEmail(
-      keyData.email ?? email,
-      keyData.key,
-      keyData.tier,
-      keyData.quota ?? keyData.monthly_quota,
-    );
-    console.log(emailNotice);
+    // Never log the raw API key (global constraint): log a redacted notice and
+    // drop the full activation email body. The response still carries the key.
+    console.log("[Webhook] Key provisioned for", email, "tier", tier);
 
     return jsonResponse(200, {
       success: true,
@@ -871,7 +887,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (method !== "GET") return notFound(request);
     const auth = await authenticateApiKey(request, env);
     if (!auth.ok) return auth.response;
-    const data = await getKeyUsage(env);
+    const data = await getKeyUsage(env, auth.record.user_email);
     return jsonResponse(200, { success: true, data });
   }
 
@@ -895,7 +911,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (method !== "GET") return notFound(request);
     const auth = await authenticateApiKey(request, env);
     if (!auth.ok) return auth.response;
-    const data = await getWebhookLogs(env);
+    const data = await getWebhookLogs(env, 20, auth.record.user_email);
     return jsonResponse(200, { success: true, data });
   }
 

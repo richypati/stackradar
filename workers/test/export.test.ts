@@ -68,6 +68,38 @@ describe("toCsv (seo)", () => {
   it("returns just the header for an empty result set", () => {
     expect(toCsv([])).toBe(EXPORT_HEADER);
   });
+
+  it("neutralizes formula-injection values starting with =, +, -, or @ (I5)", () => {
+    const rows: ExportAnalysisRow[] = [
+      {
+        domain: "=SUM(A1)",
+        status: "ok",
+        http_status: 200,
+        response_time_ms: 1,
+        tech_count: 0,
+        total_cost_usd: 0,
+        security_grade: "",
+        server_header: "+cmd|calc!A0",
+        scanned_at: "2026-08-11T00:00:00.000Z",
+      },
+      {
+        domain: "-minus.example.com",
+        status: "ok",
+        http_status: 200,
+        response_time_ms: 1,
+        tech_count: 0,
+        total_cost_usd: 0,
+        security_grade: "",
+        server_header: "@import url()",
+        scanned_at: "2026-08-11T00:00:00.000Z",
+      },
+    ];
+    const csv = toCsv(rows);
+    expect(csv).toContain("'=SUM(A1)");
+    expect(csv).toContain("'+cmd|calc!A0");
+    expect(csv).toContain("'@import url()");
+    expect(csv).toContain("'-minus.example.com");
+  });
 });
 
 describe("export/analyses", () => {
@@ -101,6 +133,15 @@ describe("export/analyses", () => {
     const res = await getExport("/api/v1/export/analyses");
     const csv = await res.text();
     expect(csv).toContain('"nginx, ""v1.0"""');
+  });
+
+  it("prefixes formula-injection values in the exported CSV (I5)", async () => {
+    await seedCached("=evil.example.com", new Date().toISOString(), { server_header: "=cmd|calc!A0" });
+    const res = await getExport("/api/v1/export/analyses");
+    expect(res.status).toBe(200);
+    const csv = await res.text();
+    expect(csv).toContain("'=cmd|calc!A0");
+    expect(csv).toContain("'=evil.example.com");
   });
 
   it("since filters out rows scanned before the cutoff", async () => {

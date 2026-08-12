@@ -119,4 +119,50 @@ describe("rate limiting", () => {
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
   });
+
+  test("integration routes return 429 when the key-generation budget is exhausted (I1)", async () => {
+    await seedRateLimit("keys:generate:127.0.0.1", 20, Date.now());
+    const res = await handleApi(
+      new Request("https://example.com/api/v1/integrations/hubspot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objectType: "company", domain: "vercel.com" }),
+      }),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
+  });
+
+  test("checkout free tier returns 429 when the key-generation budget is exhausted (I3)", async () => {
+    await seedRateLimit("keys:generate:127.0.0.1", 20, Date.now());
+    const res = await handleApi(
+      new Request("https://example.com/api/v1/checkout/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "rl-checkout@test.io", tier: "free" }),
+      }),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
+  });
+
+  test("checkout free tier still provisions a key when under the budget", async () => {
+    const res = await handleApi(
+      new Request("https://example.com/api/v1/checkout/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "free-ok@test.io", tier: "free" }),
+      }),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { free_tier: boolean; key_provisioned: string };
+    expect(body.free_tier).toBe(true);
+    expect(body.key_provisioned.startsWith("sr_live_")).toBe(true);
+  });
 });

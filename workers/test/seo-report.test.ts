@@ -27,4 +27,20 @@ describe("seo report", () => {
     const xml = generateRSSXML("https://stackradar.stackradarapp.workers.dev");
     expect(xml).toContain("https://stackradar.stackradarapp.workers.dev");
   });
+
+  it("report metadata is honest header-inspection copy (I6)", () => {
+    const html = generateReportHTML(analysis, "https://stackradar.stackradarapp.workers.dev");
+    expect(html).not.toContain("SSL security grade");
+    expect(html).not.toContain("Security Grade:");
+    expect(html).not.toContain("security inspection");
+    expect(html).toContain("HTTP security header inspection");
+    expect(html).toContain("HTTP Header Check:");
+    expect(html).toContain("Technology Stack & HTTP Header Check");
+  });
+
+  it("RSS feed title is honest header-check wording (I6)", () => {
+    const xml = generateRSSXML("https://stackradar.stackradarapp.workers.dev");
+    expect(xml).toContain("Tech Stack &amp; HTTP Header Check:");
+    expect(xml).not.toContain("SSL Security Audit");
+  });
 });

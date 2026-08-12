@@ -89,6 +89,9 @@ const webhookLimiter = rateLimit({
 
 app.use('/api/v1/analyze', apiLimiter);
 app.use('/api/v1/keys/generate', keyGenerationLimiter);
+app.use('/api/v1/integrations/hubspot', keyGenerationLimiter);
+app.use('/api/v1/integrations/salesforce', keyGenerationLimiter);
+app.use('/api/v1/checkout/session', keyGenerationLimiter);
 app.use('/api/webhooks/checkout', webhookLimiter);
 
 // Authentication & Quota Middleware for API
@@ -498,12 +501,16 @@ app.post('/api/v1/alerts/track', (req, res) => {
   const sessionUser = getSessionUser(req);
   const { domain } = req.body;
   const email = sessionUser ? sessionUser.email : (req.body.email || 'demo@stackradar.io');
+  // Ownership is never attacker-controlled: without a session the row is owned
+  // by the demo sandbox owner (the body email may remain the row's user_email
+  // for display, but only owner_email is honored downstream).
+  const owner = sessionUser ? sessionUser.email : 'demo@stackradar.io';
   if (!domain) {
     return res.status(400).json({ error: 'Bad Request', message: 'Domain string is required.' });
   }
 
   try {
-    addTrackedDomain(email, domain.trim(), sessionUser ? sessionUser.email : undefined);
+    addTrackedDomain(email, domain.trim(), owner);
     res.json({ success: true, message: `Now tracking competitor domain: ${domain}` });
   } catch (err) {
     res.status(500).json({ error: 'Tracking Failed', message: err.message });
@@ -544,10 +551,17 @@ app.post('/api/v1/webhooks/trigger', async (req, res) => {
 });
 
 // CRM Integration Adapters: push an analysis into HubSpot / Salesforce
+// The routes are authenticated (sandbox fallback), key-minting-rate-limited via
+// `keyGenerationLimiter`, and only accept the `contact` / `company` object
+// types so callers cannot push junk into a customer's CRM or trigger unbounded
+// analysis.
 async function pushIntegration(req, res, provider) {
   const { objectType, domain } = req.body || {};
   if (!objectType || typeof objectType !== 'string' || !objectType.trim() || !domain || typeof domain !== 'string' || !domain.trim()) {
     return res.status(400).json({ error: 'Bad Request', message: 'Fields "objectType" and "domain" are required.' });
+  }
+  if (!['contact', 'company'].includes(objectType.trim().toLowerCase())) {
+    return res.status(400).json({ error: 'Bad Request', message: 'Field "objectType" must be "contact" or "company".' });
   }
 
   const credentials = provider === 'hubspot'
@@ -565,16 +579,16 @@ async function pushIntegration(req, res, provider) {
       ? { objectType, token: process.env.HUBSPOT_API_KEY, baseUrl: process.env.HUBSPOT_API_URL }
       : { objectType, token: process.env.SALESFORCE_TOKEN, instance: process.env.SALESFORCE_INSTANCE };
     const result = await pushToCrm(provider, payload, config);
-    logWebhook(domain, `${provider}://${objectType}`, result.status);
+    logWebhook(domain, `${provider}://${objectType}`, result.status, req.apiKeyRecord.user_email);
     return res.json({ success: true, status: result.status });
   } catch (err) {
-    logWebhook(domain, `${provider}://${objectType}`, 502);
+    logWebhook(domain, `${provider}://${objectType}`, 502, req.apiKeyRecord.user_email);
     return res.status(502).json({ error: `${provider} Push Failed`, message: err.message });
   }
 }
 
-app.post('/api/v1/integrations/hubspot', (req, res) => pushIntegration(req, res, 'hubspot'));
-app.post('/api/v1/integrations/salesforce', (req, res) => pushIntegration(req, res, 'salesforce'));
+app.post('/api/v1/integrations/hubspot', authenticateApiKey, (req, res) => pushIntegration(req, res, 'hubspot'));
+app.post('/api/v1/integrations/salesforce', authenticateApiKey, (req, res) => pushIntegration(req, res, 'salesforce'));
 
 // System Analytics
 app.get('/api/v1/system/stats', authenticateApiKey, (req, res) => {
@@ -582,7 +596,7 @@ app.get('/api/v1/system/stats', authenticateApiKey, (req, res) => {
 });
 
 app.get('/api/v1/system/usage', authenticateApiKey, (req, res) => {
-  res.json({ success: true, data: getKeyUsage() });
+  res.json({ success: true, data: getKeyUsage(req.apiKeyRecord.user_email) });
 });
 
 app.get('/api/v1/system/requests', authenticateApiKey, (req, res) => {
@@ -594,7 +608,7 @@ app.get('/api/v1/system/latency', authenticateApiKey, (req, res) => {
 });
 
 app.get('/api/v1/system/webhooks', authenticateApiKey, (req, res) => {
-  res.json({ success: true, data: getWebhookLogs(20) });
+  res.json({ success: true, data: getWebhookLogs(20, req.apiKeyRecord.user_email) });
 });
 
 // CSV Export: cached analyses for the authenticated caller
@@ -617,7 +631,7 @@ app.get('/api/v1/export/analyses', authenticateApiKey, (req, res) => {
   res.send(toCsv(rows));
 });
 
-const { generateKeyActivationEmail, createStripeCheckoutSession, verifyWebhookSignature } = require('./lib/payments');
+const { createStripeCheckoutSession, verifyWebhookSignature } = require('./lib/payments');
 
 // Dynamic Stripe Checkout Session Creator
 app.post('/api/v1/checkout/session', async (req, res) => {
@@ -682,8 +696,9 @@ app.post('/api/webhooks/checkout', (req, res) => {
 
   console.log(`[Webhook] Payment notification received for ${email} (Tier: ${tier})`);
   const keyData = createApiKey(email, tier);
-  const emailNotice = generateKeyActivationEmail(keyData.email, keyData.key, keyData.tier, keyData.quota);
-  console.log(emailNotice);
+  // Never log the raw API key (global constraint): log a redacted notice and
+  // drop the full activation email body. The response still carries the key.
+  console.log('[Webhook] Key provisioned for', email, 'tier', tier);
 
   res.json({
     success: true,

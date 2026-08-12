@@ -57,9 +57,12 @@ export const EXPORT_CSV_COLUMNS: Array<keyof ExportAnalysisRow> = [
 function csvField(value: unknown): string {
   if (value === null || value === undefined) return "";
   const s = String(value);
-  // RFC 4180: quote any field containing a comma, quote, or newline, and
-  // double-up embedded quotes.
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  // Formula-injection guard: prefix values that start with `=`, `+`, `-`, or
+  // `@` with a single quote so spreadsheet apps treat them as text, then RFC
+  // 4180-quote as normal (quote any field containing a comma, quote, or
+  // newline, and double-up embedded quotes).
+  const guarded = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  return /[",\r\n]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
 }
 
 export function toCsv(results: ExportAnalysisRow[]): string {
@@ -113,9 +116,9 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>${domain} Tech Stack, HTTP Header Check & API Report - StackRadar</title>
-  <meta name="description" content="View real-time technology stack analysis, SSL security grade, response latency, and infrastructure headers for ${domain}. Access via StackRadar REST API.">
-  <meta property="og:title" content="${domain} Technology Stack & Security Report | StackRadar">
-  <meta property="og:description" content="Detected ${analysis.tech_count} technologies on ${domain}. Security Grade: ${analysis.security_audit.grade} (${analysis.security_audit.score}/100).">
+  <meta name="description" content="View real-time technology stack analysis, HTTP security header inspection, response latency, and infrastructure headers for ${domain}. Access via StackRadar REST API.">
+  <meta property="og:title" content="${domain} Technology Stack & HTTP Header Check | StackRadar">
+  <meta property="og:description" content="Detected ${analysis.tech_count} technologies on ${domain}. HTTP Header Check: ${analysis.security_audit.grade} (${analysis.security_audit.score}/100).">
   <meta property="og:type" content="article">
   <meta property="og:url" content="${baseUrl}/report/${domain}">
   <meta property="og:image" content="${baseUrl}/api/v1/badge/${domain}.svg">
@@ -126,7 +129,7 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
     "@context": "https://schema.org",
     "@type": "TechArticle",
     "headline": "${domain} Technology Stack Audit",
-    "description": "Tech stack detection and security inspection for ${domain}",
+    "description": "Tech stack detection and HTTP security header inspection for ${domain}",
     "datePublished": "${analysis.analyzed_at}",
     "dateModified": "${analysis.analyzed_at}",
     "author": { "@type": "Organization", "name": "StackRadar" },
@@ -258,9 +261,9 @@ Sitemap: ${baseUrl}/sitemap.xml`;
 export function generateRSSXML(baseUrl: string = 'http://localhost:3000'): string {
   const items = POPULAR_DOMAINS.map(d => `
   <item>
-    <title>Tech Stack &amp; SSL Security Audit: ${d}</title>
+    <title>Tech Stack &amp; HTTP Header Check: ${d}</title>
     <link>${baseUrl}/report/${d}</link>
-    <description>Real-time technology framework fingerprint and security score report for ${d}</description>
+    <description>Real-time technology framework fingerprint and HTTP security header check report for ${d}</description>
     <pubDate>${new Date().toUTCString()}</pubDate>
     <guid>${baseUrl}/report/${d}</guid>
   </item>`).join('');

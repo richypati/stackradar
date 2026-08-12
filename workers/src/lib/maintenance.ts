@@ -40,7 +40,7 @@ export async function runProdCron(env: Env) {
       const res = await checkTrackedDomainForChanges(env, row.user_email, row.domain);
       checked++;
       if (res.changed && row.webhook_url) {
-        await dispatchStackChangedWebhook(env, row.webhook_url, row.domain, res.added, res.removed);
+        await dispatchStackChangedWebhook(env, row.webhook_url, row.domain, res.added, res.removed, row.owner_email);
         dispatched++;
       }
     } catch { /* one failure must not abort the run */ }
@@ -89,12 +89,13 @@ export async function runScheduledExport(env: Env, destOverride?: string): Promi
   return sent;
 }
 
-async function dispatchStackChangedWebhook(
+export async function dispatchStackChangedWebhook(
   env: Env,
   webhookUrl: string,
   domain: string,
   added: string[],
   removed: string[],
+  owner?: string,
 ): Promise<void> {
   const payload = {
     event: "stackradar.stack_changed",
@@ -105,9 +106,10 @@ async function dispatchStackChangedWebhook(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(30_000),
     });
-    await logWebhook(env, domain, webhookUrl, res.status);
+    await logWebhook(env, domain, webhookUrl, res.status, owner);
   } catch {
-    await logWebhook(env, domain, webhookUrl, 500);
+    await logWebhook(env, domain, webhookUrl, 500, owner);
   }
 }

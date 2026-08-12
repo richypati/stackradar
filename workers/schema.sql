@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS webhook_logs (
   domain TEXT NOT NULL,
   webhook_url TEXT NOT NULL,
   status INTEGER DEFAULT 0,
+  owner_email TEXT NOT NULL DEFAULT 'demo@stackradar.io',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
