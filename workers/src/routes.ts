@@ -7,6 +7,8 @@ import {
   getSystemStats,
   logVisitor,
   getRecentVisitors,
+  purgeOldVisitors,
+  deleteVisitorRows,
   addTrackedDomain,
   getTrackedDomains,
   getStackChanges,
@@ -318,6 +320,20 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (method !== "GET") return notFound(request);
     const list = await getRecentVisitors(env, 30);
     return jsonResponse(200, { success: true, count: list.length, data: list });
+  }
+
+  if (pathname === "/api/v1/privacy/visitors") {
+    if (method !== "DELETE") return notFound(request);
+    const body = await readJson(request);
+    const ip = typeof body.ip === "string" && body.ip.length > 0 ? body.ip : undefined;
+    let deleted: number;
+    if (ip) {
+      deleted = await deleteVisitorRows(env, ip);
+    } else {
+      const retentionDays = parseInt(env.PRIVACY_RETENTION_DAYS || "90", 10) || 90;
+      deleted = await purgeOldVisitors(env, retentionDays);
+    }
+    return jsonResponse(200, { success: true, deleted });
   }
 
   if (pathname === "/api/v1/alerts/track") {

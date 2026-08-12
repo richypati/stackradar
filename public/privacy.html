@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy | StackRadar</title>
+  <meta name="description" content="StackRadar privacy policy — what visitor data we store, how long we keep it, and how to request deletion.">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container flex-between">
+      <a href="/" class="logo">
+        <span class="logo-icon">📡</span>
+        <span class="logo-text">Stack<strong>Radar</strong></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/badges.html">Badges</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html" class="btn btn-secondary btn-sm">Developer Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 3rem 1.5rem; max-width: 800px;">
+
+    <span class="status-badge online" style="margin-bottom: 0.5rem; display: inline-block;">PRIVACY &amp; DATA</span>
+    <h1>Privacy Policy</h1>
+    <p style="color: var(--text-muted);">Last updated: August 11, 2026</p>
+
+    <section class="card" style="margin-top: 2rem; padding: 1.5rem;">
+      <h3>What data we store</h3>
+      <p style="font-size: 0.95rem;">
+        The StackRadar Visitor Activity Feed records a small amount of data when the optional
+        <code>radar.js</code> snippet runs on a participating website:
+      </p>
+      <ul style="font-size: 0.95rem; color: var(--text-muted); line-height: 1.7; padding-left: 1.2rem;">
+        <li><strong style="color: #fff;">Visitor IP address</strong> (as seen by the service, e.g. the value of <code>x-forwarded-for</code> or the request origin)</li>
+        <li><strong style="color: #fff;">Domain and page path</strong> the visitor was on</li>
+        <li><strong style="color: #fff;">Estimated monthly spend</strong> of the visited domain</li>
+        <li><strong style="color: #fff;">Timestamp</strong> of the event</li>
+      </ul>
+      <p style="font-size: 0.9rem; margin-top: 0.8rem;">
+        We do <strong>not</strong> store names, email addresses, or any other personally identifying information beyond the IP address described above.
+        Your site only starts recording when you deliberately add the snippet.
+      </p>
+    </section>
+
+    <section class="card" style="margin-top: 1.5rem; padding: 1.5rem;">
+      <h3>Data retention</h3>
+      <p style="font-size: 0.95rem;">
+        Visitor activity rows are automatically deleted <strong>90 days</strong> after they are recorded.
+        Older records are purged continuously; this is a hard maximum, not a target. An operator may configure a shorter window via the
+        <code>PRIVACY_RETENTION_DAYS</code> environment variable, but never longer than 90 days.
+      </p>
+    </section>
+
+    <section class="card" style="margin-top: 1.5rem; padding: 1.5rem;">
+      <h3>How to delete your data</h3>
+      <p style="font-size: 0.95rem;">
+        You can request deletion of all records associated with an IP address:
+      </p>
+      <pre class="code-block" style="margin-top: 0.8rem;">curl -X DELETE https://stackradar.stackradarapp.workers.dev/api/v1/privacy/visitors \
+  -H "Content-Type: application/json" \
+  -d '{"ip": "YOUR_IP_ADDRESS"}'</pre>
+      <p style="font-size: 0.9rem; margin-top: 0.8rem;">
+        Calling the endpoint with no body purges all records older than the retention window.
+        You may also email <a href="mailto:privacy@stackradar.io" style="color: var(--accent);">privacy@stackradar.io</a>
+        and we will process your request within 30 days.
+      </p>
+    </section>
+
+    <section class="card" style="margin-top: 1.5rem; padding: 1.5rem;">
+      <h3>GDPR &amp; CCPA</h3>
+      <p style="font-size: 0.95rem;">
+        StackRadar respects the <strong>GDPR</strong> (EU) and <strong>CCPA/CPRA</strong> (California). Under those regimes you have the right to
+        access, correct, and delete your personal data, and to object to processing. Because we only retain visitor activity for 90 days and
+        expose a deletion endpoint, you can exercise the right to erasure directly and immediately. Requests are honoured without cost and
+        without affecting the free tier of the service.
+      </p>
+    </section>
+
+    <section class="card" style="margin-top: 1.5rem; padding: 1.5rem;">
+      <h3>Contact</h3>
+      <p style="font-size: 0.95rem;">
+        Questions about this policy: <a href="mailto:privacy@stackradar.io" style="color: var(--accent);">privacy@stackradar.io</a>.
+        This policy may be updated as the service evolves; the "Last updated" date above reflects the current version.
+      </p>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-links">
+        <a href="/">Home Scanner</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/badges.html">Badges</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html">Developer Portal</a>
+        <a href="/privacy.html">Privacy</a>
+      </div>
+      <p style="text-align: center; color: var(--text-dim); font-size: 0.85rem;">
+        © 2026 StackRadar Inc. Autonomous B2B Data & Intelligence Engine.
+      </p>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

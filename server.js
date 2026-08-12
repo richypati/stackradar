@@ -12,6 +12,8 @@ const {
   getSystemStats,
   logVisitor,
   getRecentVisitors,
+  purgeOldVisitors,
+  deleteVisitorRows,
   addTrackedDomain,
   getTrackedDomains
 } = require('./lib/db');
@@ -235,6 +237,19 @@ app.post('/api/v1/visitor/identify', async (req, res) => {
 app.get('/api/v1/visitor/feed', (req, res) => {
   const list = getRecentVisitors(30);
   res.json({ success: true, count: list.length, data: list });
+});
+
+// Privacy: delete a visitor's rows or purge expired rows past retention window
+app.delete('/api/v1/privacy/visitors', (req, res) => {
+  const ip = req.body && typeof req.body.ip === 'string' && req.body.ip.length > 0 ? req.body.ip : undefined;
+  let deleted;
+  if (ip) {
+    deleted = deleteVisitorRows(ip).changes;
+  } else {
+    const retentionDays = parseInt(process.env.PRIVACY_RETENTION_DAYS || '90', 10) || 90;
+    deleted = purgeOldVisitors(retentionDays).changes;
+  }
+  res.json({ success: true, deleted });
 });
 
 // Competitor Tracking & Alerts API

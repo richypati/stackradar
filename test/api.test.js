@@ -333,6 +333,36 @@ async function testVisitors() {
     assert.strictEqual(json.success, true);
     assert.strictEqual(json.estimated_spend, '$0 / mo');
   });
+
+  await test('DELETE /api/v1/privacy/visitors removes rows for a specific IP', async () => {
+    const ip = '203.0.113.55';
+    const identify = await jpost('/api/v1/visitor/identify', { domain: 'delete-me.example.com', path: '/x' }, { 'x-forwarded-for': ip });
+    assert.strictEqual(identify.status, 200);
+
+    let feed = await (await fetch(`${BASE_URL}/api/v1/visitor/feed`)).json();
+    assert.ok(feed.data.some(v => v.visitor_ip === ip), 'identify should record the IP before delete');
+
+    const del = await fetch(`${BASE_URL}/api/v1/privacy/visitors`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ip })
+    });
+    assert.strictEqual(del.status, 200);
+    const delJson = await del.json();
+    assert.strictEqual(delJson.success, true);
+    assert.ok(delJson.deleted >= 1, `should have deleted at least 1 row (got ${delJson.deleted})`);
+
+    feed = await (await fetch(`${BASE_URL}/api/v1/visitor/feed`)).json();
+    assert.ok(!feed.data.some(v => v.visitor_ip === ip), 'feed should no longer contain the deleted IP');
+  });
+
+  await test('DELETE /api/v1/privacy/visitors with no body succeeds', async () => {
+    const del = await fetch(`${BASE_URL}/api/v1/privacy/visitors`, { method: 'DELETE' });
+    assert.strictEqual(del.status, 200);
+    const delJson = await del.json();
+    assert.strictEqual(delJson.success, true);
+    assert.ok(Number.isInteger(delJson.deleted), 'response should report the number of purged rows');
+  });
 }
 
 // ------------------------------------------------------------------

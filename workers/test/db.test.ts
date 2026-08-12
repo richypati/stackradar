@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
-import { describe, it, expect } from "vitest";
-import { createApiKey, getApiKey, cacheDomain, getCachedDomain, getRecentVisitors, logVisitor } from "../src/lib/db";
+import { describe, it, test, expect } from "vitest";
+import { createApiKey, getApiKey, cacheDomain, getCachedDomain, getRecentVisitors, logVisitor, purgeOldVisitors } from "../src/lib/db";
 
 describe("db", () => {
   it("creates and retrieves an API key", async () => {
@@ -27,5 +27,20 @@ describe("db", () => {
     const visitors = await getRecentVisitors(env, 5);
     expect(visitors.length).toBeGreaterThan(0);
     expect(visitors[0].domain).toBe("stripe.com");
+  });
+
+  it("logVisitor stores an ISO-8601 created_at timestamp", async () => {
+    await logVisitor(env, "198.51.100.77", "iso.example.com", "/iso", "$1 / mo");
+    const visitors = await getRecentVisitors(env, 5);
+    const row = visitors.find((v) => v.domain === "iso.example.com");
+    expect(row).toBeTruthy();
+    expect(row!.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+    expect(new Date(row!.created_at).toISOString()).toBe(row!.created_at);
+  });
+
+  test("purge removes visitors older than retention window", async () => {
+    await logVisitor(env, "203.0.113.9", "a.com", "/", "$0 / mo");
+    const purged = await purgeOldVisitors(env, 0); // 0 days -> everything expired
+    expect(purged).toBeGreaterThanOrEqual(1);
   });
 });

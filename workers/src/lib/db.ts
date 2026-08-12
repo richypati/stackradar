@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  PRIVACY_RETENTION_DAYS?: string;
 }
 
 declare module "cloudflare:test" {
@@ -198,8 +199,22 @@ export async function getSystemStats(env: Env): Promise<{ totalCached: number; t
 
 export async function logVisitor(env: Env, ip: string, domain: string, path: string, spend?: string): Promise<void> {
   await env.DB.prepare(
-    "INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend) VALUES (?, ?, ?, ?)"
-  ).bind(ip, domain, path, spend ?? null).run();
+    "INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend, created_at) VALUES (?, ?, ?, ?, ?)"
+  ).bind(ip, domain, path, spend ?? null, new Date().toISOString()).run();
+}
+
+export async function purgeOldVisitors(env: Env, retentionDays: number) {
+  const cutoff = new Date(Date.now() - retentionDays * 86400_000).toISOString();
+  const res = await env.DB.prepare("DELETE FROM visitor_logs WHERE created_at < ?").bind(cutoff).run();
+  return res.meta.changes;
+}
+
+export async function deleteVisitorRows(env: Env, ip?: string) {
+  const sql = ip
+    ? env.DB.prepare("DELETE FROM visitor_logs WHERE visitor_ip = ?").bind(ip)
+    : env.DB.prepare("DELETE FROM visitor_logs");
+  const res = await sql.run();
+  return res.meta.changes;
 }
 
 export async function getRecentVisitors(env: Env, limit = 20): Promise<VisitorRow[]> {
