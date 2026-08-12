@@ -266,7 +266,26 @@ async function testKeyVerify() {
     assert.strictEqual(res.status, 200);
     const json = await res.json();
     assert.strictEqual(json.success, true);
-    assert.strictEqual(json.data.key, key);
+    // Keys are stored hashed; verify returns only the masked display prefix.
+    assert.ok(json.data.key.length <= 9, `verify should return a masked key (got ${json.data.key})`);
+  });
+
+  await test('verify masks the stored key and never exposes the raw key or hash', async () => {
+    const key = await provisionKey('free');
+    const res = await fetch(`${BASE_URL}/api/v1/keys/verify?key=${key}`);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    // Display prefix only (<= 9 chars with ellipsis), never the full raw key.
+    assert.ok(json.data.key.length <= 9, `verify key should be masked (got ${json.data.key})`);
+    assert.ok(!String(json.data.key).includes(key), 'verify must not echo the raw key');
+
+    // The DB stores only the SHA-256 hash.
+    const conn = new Database(TEST_DB);
+    const row = conn.prepare('SELECT key FROM api_keys WHERE key = ?').get(require('crypto').createHash('sha256').update(key).digest('hex'));
+    conn.close();
+    assert.ok(row, 'key should be stored as its SHA-256 hash');
+    assert.strictEqual(row.key.length, 64);
+    assert.notStrictEqual(row.key, key);
   });
 
   await test('returns 400 when key param missing', async () => {
@@ -354,7 +373,7 @@ async function testQuota() {
     const key = await provisionKey('free');
     // Drive usage to the quota directly in the shared DB (server runs WAL mode)
     const conn = new Database(TEST_DB);
-    conn.prepare('UPDATE api_keys SET current_usage = monthly_quota WHERE key = ?').run(key);
+    conn.prepare('UPDATE api_keys SET current_usage = monthly_quota WHERE key = ?').run(require('crypto').createHash('sha256').update(key).digest('hex'));
     conn.close();
 
     const res = await jpost('/api/v1/analyze', { domain: 'vercel.com' }, { 'x-api-key': key });
@@ -639,7 +658,7 @@ async function testKeyOwnership() {
 
   async function keyIdFor(rawKey) {
     const conn = new Database(TEST_DB);
-    const row = conn.prepare('SELECT id FROM api_keys WHERE key = ?').get(rawKey);
+    const row = conn.prepare('SELECT id FROM api_keys WHERE key = ?').get(require('crypto').createHash('sha256').update(rawKey).digest('hex'));
     conn.close();
     assert.ok(row, 'generated key should exist in the DB');
     return row.id;
@@ -722,7 +741,7 @@ async function testKeyOwnership() {
     const genJson = await gen.json();
     assert.strictEqual(genJson.data.user_email, email);
     const conn = new Database(TEST_DB);
-    const row = conn.prepare('SELECT user_id FROM api_keys WHERE key = ?').get(genJson.data.key);
+    const row = conn.prepare('SELECT user_id FROM api_keys WHERE key = ?').get(require('crypto').createHash('sha256').update(genJson.data.key).digest('hex'));
     conn.close();
     assert.strictEqual(row.user_id, null, 'legacy (no-session) keys have no user_id');
   });
@@ -767,7 +786,7 @@ async function testAuditLog() {
     assert.strictEqual(gen.status, 200);
     const genJson = await gen.json();
     const conn = new Database(TEST_DB);
-    const row = conn.prepare('SELECT id FROM api_keys WHERE key = ?').get(genJson.data.key);
+    const row = conn.prepare('SELECT id FROM api_keys WHERE key = ?').get(require('crypto').createHash('sha256').update(genJson.data.key).digest('hex'));
     conn.close();
     assert.ok(row, 'generated key should exist in the DB');
 
@@ -1587,6 +1606,30 @@ async function testRateLimit() {
       assert.strictEqual(blocked.status, 429, 'second free checkout should be rate limited');
       const json = await blocked.json();
       assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+    } finally {
+      await stopServer();
+      await startServer();
+    }
+  });
+
+  await test('login: excess attempts return 429 (password-guessing throttle)', async () => {
+    // Fresh server -> the login limiter (10/min per IP) starts at zero.
+    await stopServer();
+    await startServer();
+    try {
+      const email = `login-rl-${Date.now()}@test.io`;
+      await jpost('/api/v1/auth/signup', { email, password: 'pw-12345678', name: 'RL' });
+      let saw429 = false;
+      for (let i = 0; i < 14; i++) {
+        const res = await jpost('/api/v1/auth/login', { email, password: 'pw-12345678' });
+        if (res.status === 429) {
+          saw429 = true;
+          const json = await res.json();
+          assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+          break;
+        }
+      }
+      assert.ok(saw429, 'expected at least one 429 after exceeding the login limit');
     } finally {
       await stopServer();
       await startServer();

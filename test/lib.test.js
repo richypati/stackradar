@@ -81,17 +81,45 @@ async function testDb() {
 
   await test('sandbox key falls back to a seeded pro-tier key and is idempotent', () => {
     const sandbox = db.getOrCreateSandboxKey();
-    assert.ok(sandbox.key.startsWith('sr_live_demo_sandbox_'), 'sandbox key should use the demo prefix');
+    assert.strictEqual(sandbox.key.length, 64, 'sandbox key is stored as a SHA-256 hash');
     assert.strictEqual(sandbox.tier, 'pro');
     assert.strictEqual(db.getOrCreateSandboxKey().key, sandbox.key, 'sandbox key should be stable across calls');
-    const viaGet = db.getApiKey(sandbox.key);
-    assert.ok(viaGet && viaGet.key === sandbox.key, 'getApiKey should resolve sandbox keys');
+    const viaGet = db.getApiKey('sr_live_demo_sandbox_8888');
+    assert.ok(viaGet && viaGet.key === sandbox.key, 'getApiKey should resolve the demo sandbox key');
   });
 
-  await test('incrementKeyUsage bumps current_usage by 1', () => {
+  await test('createApiKey persists only a SHA-256 hash + display prefix', () => {
+    const created = db.createApiKey('hash@test.io', 'free');
+    const row = db.db.prepare('SELECT key, key_prefix FROM api_keys WHERE key = ?').get(db.hashApiKey(created.key));
+    assert.ok(row, 'row should be findable by the hash');
+    assert.strictEqual(row.key, db.hashApiKey(created.key), 'stored key must be the hash');
+    assert.notStrictEqual(row.key, created.key, 'raw key must not be stored');
+    assert.strictEqual(row.key.length, 64);
+    assert.strictEqual(row.key_prefix, db.keyPrefix(created.key));
+  });
+
+  await test('getApiKey resolves a hashed key by its raw value and a legacy plaintext row', () => {
+    const created = db.createApiKey('hash-lookup@test.io');
+    const record = db.getApiKey(created.key);
+    assert.ok(record, 'created key should be retrievable');
+    assert.strictEqual(record.key, db.hashApiKey(created.key));
+    assert.strictEqual(record.key_prefix, db.keyPrefix(created.key));
+
+    // Legacy plaintext row (pre-rotation) must still authenticate.
+    const legacyRaw = 'sr_live_legacy_plaintext_key';
+    db.db.prepare(
+      "INSERT INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at) VALUES (?, ?, 'free', 250, 0, ?)"
+    ).run('legacy@test.io', legacyRaw, new Date(Date.now() + 86400000).toISOString());
+    const legacy = db.getApiKey(legacyRaw);
+    assert.ok(legacy, 'legacy plaintext key should still resolve');
+    assert.strictEqual(legacy.user_email, 'legacy@test.io');
+  });
+
+  await test('incrementKeyUsage bumps current_usage by 1 (on the stored key value)', () => {
     const created = db.createApiKey('usage@test.io');
+    const stored = db.getApiKey(created.key).key; // the persisted hash
     const before = db.getApiKey(created.key).current_usage;
-    db.incrementKeyUsage(created.key);
+    db.incrementKeyUsage(stored);
     assert.strictEqual(db.getApiKey(created.key).current_usage, before + 1);
   });
 

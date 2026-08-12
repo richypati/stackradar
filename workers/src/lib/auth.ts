@@ -76,15 +76,18 @@ export async function sha256Hex(input: string): Promise<string> {
   return toHex(new Uint8Array(digest));
 }
 
-export function setSessionCookie(response: Response, token: string): void {
+export function setSessionCookie(response: Response, token: string, secure = false): void {
   response.headers.set(
     "Set-Cookie",
-    `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; Max-Age=${SESSION_DAYS * 24 * 60 * 60}; SameSite=Lax`,
+    `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; Max-Age=${SESSION_DAYS * 24 * 60 * 60}; SameSite=Lax${secure ? "; Secure" : ""}`,
   );
 }
 
-export function clearSessionCookie(response: Response): void {
-  response.headers.set("Set-Cookie", `${SESSION_COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`);
+export function clearSessionCookie(response: Response, secure = false): void {
+  response.headers.set(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secure ? "; Secure" : ""}`,
+  );
 }
 
 export function sessionExpiryDate(): string {

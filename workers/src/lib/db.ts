@@ -13,6 +13,7 @@ export interface ApiKeyRecord {
   id?: number;
   user_email: string;
   key: string;
+  key_prefix?: string | null;
   tier: string;
   monthly_quota: number;
   current_usage: number;
@@ -182,10 +183,28 @@ export function generateKeyString(): string {
     .join("")}`;
 }
 
+// SHA-256 hash of an API key — the ONLY form persisted at rest.
+export async function hashApiKey(raw: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// Short display prefix (first 8 chars + ellipsis) for masked key lists.
+export function keyPrefix(raw: string): string {
+  return `${raw.slice(0, 8)}…`;
+}
+
 export async function getApiKey(env: Env, key: string): Promise<ApiKeyRecord | null> {
+  if (!key) return null;
+  // New rows store the SHA-256 hash; legacy rows (pre-rotation) store the raw key.
   let record = (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?")
-    .bind(key)
+    .bind(await hashApiKey(key))
     .first()) as ApiKeyRecord | null;
+  if (!record) {
+    record = (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?").bind(key).first()) as ApiKeyRecord | null;
+  }
 
   if (!record && (key === "sr_live_demo_sandbox_8888" || (key && key.startsWith("sr_live_demo_sandbox_")))) {
     return getOrCreateSandboxKey(env);
@@ -210,14 +229,16 @@ export async function incrementKeyUsage(env: Env, key: string): Promise<void> {
     .run();
 }
 
+// Provision a new API key. The raw key is returned to the caller ONCE; only its
+// SHA-256 hash (+ a short display prefix) is persisted.
 export async function createApiKey(env: Env, email: string, tier: string = "free", userId?: number | null): Promise<ApiKeyRecord> {
   const quota = TIER_QUOTAS[tier] || TIER_QUOTAS.free;
   const key = generateKeyString();
   const resetAt = getNextResetDate();
   await env.DB.prepare(
-    `INSERT INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at, user_id)
-     VALUES (?, ?, ?, ?, 0, ?, ?)`
-  ).bind(email, key, tier, quota, resetAt, userId ?? null).run();
+    `INSERT INTO api_keys (user_email, key, key_prefix, tier, monthly_quota, current_usage, reset_at, user_id)
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?)`
+  ).bind(email, await hashApiKey(key), keyPrefix(key), tier, quota, resetAt, userId ?? null).run();
   return {
     user_email: email,
     email,
@@ -243,7 +264,7 @@ export interface UserKeyRow {
 
 export async function getUserKeys(env: Env, userId: number): Promise<UserKeyRow[]> {
   const res = await env.DB.prepare(
-    `SELECT id, substr(key, 1, 8) || '…' as key, tier, monthly_quota as quota, current_usage, created_at
+    `SELECT id, COALESCE(key_prefix, substr(key, 1, 8) || '…') as key, tier, monthly_quota as quota, current_usage, created_at
      FROM api_keys WHERE user_id = ? ORDER BY created_at DESC`
   )
     .bind(userId)
@@ -264,18 +285,18 @@ export async function deleteApiKey(env: Env, id: number, userId: number): Promis
 export async function getOrCreateSandboxKey(env: Env): Promise<ApiKeyRecord> {
   const sandboxKey = "sr_live_demo_sandbox_8888";
   const existing = (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?")
-    .bind(sandboxKey)
+    .bind(await hashApiKey(sandboxKey))
     .first()) as ApiKeyRecord | null;
   if (existing) return existing;
 
   const resetAt = getNextResetDate();
   await env.DB.prepare(
-    `INSERT OR IGNORE INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at)
-     VALUES ('demo@stackradar.io', ?, 'pro', 100000, 1420, ?)`
-  ).bind(sandboxKey, resetAt).run();
+    `INSERT OR IGNORE INTO api_keys (user_email, key, key_prefix, tier, monthly_quota, current_usage, reset_at)
+     VALUES ('demo@stackradar.io', ?, ?, 'pro', 100000, 1420, ?)`
+  ).bind(await hashApiKey(sandboxKey), keyPrefix(sandboxKey), resetAt).run();
 
   return (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?")
-    .bind(sandboxKey)
+    .bind(await hashApiKey(sandboxKey))
     .first()) as ApiKeyRecord;
 }
 
@@ -517,12 +538,12 @@ export interface WebhookLogRow {
 export async function getKeyUsage(env: Env, owner?: string): Promise<KeyUsageRow[]> {
   const res = owner
     ? await env.DB.prepare(
-        "SELECT substr(key, 1, 12) || '…' as key, user_email, tier, current_usage, monthly_quota FROM api_keys WHERE user_email = ? ORDER BY current_usage DESC LIMIT 50"
+        "SELECT COALESCE(key_prefix, substr(key, 1, 12) || '…') as key, user_email, tier, current_usage, monthly_quota FROM api_keys WHERE user_email = ? ORDER BY current_usage DESC LIMIT 50"
       )
         .bind(owner)
         .all()
     : await env.DB.prepare(
-        "SELECT substr(key, 1, 12) || '…' as key, user_email, tier, current_usage, monthly_quota FROM api_keys ORDER BY current_usage DESC LIMIT 50"
+        "SELECT COALESCE(key_prefix, substr(key, 1, 12) || '…') as key, user_email, tier, current_usage, monthly_quota FROM api_keys ORDER BY current_usage DESC LIMIT 50"
       ).all();
   return res.results as unknown as KeyUsageRow[];
 }

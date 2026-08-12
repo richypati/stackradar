@@ -14,6 +14,8 @@ import {
   createSession,
   getUserBySessionTokenHash,
   deleteSession,
+  hashApiKey,
+  keyPrefix,
   type Env,
 } from "../src/lib/db";
 import { runScheduledExport, dispatchStackChangedWebhook } from "../src/lib/maintenance";
@@ -260,7 +262,7 @@ describe("key ownership (accounts)", () => {
   }
 
   async function keyIdFor(rawKey: string): Promise<number> {
-    const row = (await env.DB.prepare("SELECT id FROM api_keys WHERE key = ?").bind(rawKey).first()) as { id: number };
+    const row = (await env.DB.prepare("SELECT id FROM api_keys WHERE key = ?").bind(await hashApiKey(rawKey)).first()) as { id: number };
     expect(row).toBeTruthy();
     return row.id;
   }
@@ -334,7 +336,7 @@ describe("key ownership (accounts)", () => {
     expect(gen.status).toBe(200);
     const genJson = (await gen.json()) as { data: { key: string; user_email: string } };
     expect(genJson.data.user_email).toBe(email);
-    const row = (await env.DB.prepare("SELECT user_id FROM api_keys WHERE key = ?").bind(genJson.data.key).first()) as {
+    const row = (await env.DB.prepare("SELECT user_id FROM api_keys WHERE key = ?").bind(await hashApiKey(genJson.data.key)).first()) as {
       user_id: number | null;
     };
     expect(row.user_id).toBeNull();
@@ -670,5 +672,86 @@ describe("scheduled export (warehouse dump)", () => {
     const headers = calls[0].init?.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer test-export-token");
     expect(headers["Content-Type"]).toBe("application/x-ndjson");
+  });
+});
+
+describe("API keys stored hashed at rest", () => {
+  it("createApiKey persists only a SHA-256 hash + display prefix", async () => {
+    const created = await createApiKey(env, "hash@test.io", "free");
+    const row = (await env.DB.prepare(
+      "SELECT key, key_prefix FROM api_keys WHERE key = ?"
+    ).bind(await hashApiKey(created.key)).first()) as { key: string; key_prefix: string } | null;
+
+    expect(row).not.toBeNull();
+    expect(row!.key).toBe(await hashApiKey(created.key));
+    expect(row!.key).not.toBe(created.key);
+    expect(row!.key.length).toBe(64);
+    expect(row!.key_prefix).toBe(keyPrefix(created.key));
+  });
+
+  it("getApiKey resolves a hashed key by its raw value", async () => {
+    const created = await createApiKey(env, "hash-lookup@test.io", "free");
+    const record = await getApiKey(env, created.key);
+    expect(record).not.toBeNull();
+    expect(record!.key).toBe(await hashApiKey(created.key));
+    expect(record!.key_prefix).toBe(keyPrefix(created.key));
+  });
+
+  it("getApiKey still resolves a legacy plaintext row", async () => {
+    const legacyRaw = "sr_live_legacy_plaintext_key";
+    await env.DB.prepare(
+      "INSERT INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at) VALUES (?, ?, 'free', 250, 0, ?)"
+    ).bind("legacy@test.io", legacyRaw, new Date(Date.now() + 86400000).toISOString()).run();
+    const record = await getApiKey(env, legacyRaw);
+    expect(record).not.toBeNull();
+    expect(record!.user_email).toBe("legacy@test.io");
+  });
+});
+
+describe("auth route hardening", () => {
+  const authFetch = (path: string, init: RequestInit = {}) =>
+    SELF.fetch(`https://stackradar.stackradarapp.workers.dev${path}`, init);
+
+  it("keys/verify never echoes the stored hash or raw key", async () => {
+    const created = await createApiKey(env, "verify-mask@test.io", "free");
+    const res = await authFetch(`/api/v1/keys/verify?key=${created.key}`);
+    const json = await res.json<{ data: { key: string; key_prefix?: string } }>();
+    expect(res.status).toBe(200);
+    expect(json.data.key).not.toContain(created.key);
+    expect(json.data.key.length).toBeLessThanOrEqual(9);
+  });
+
+  it("session cookie carries the Secure flag on HTTPS", async () => {
+    const signup = await authFetch("/api/v1/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "secure-cookie@test.io", password: "pw-12345678", name: "S" }),
+    });
+    const setCookie = signup.headers.get("set-cookie") || "";
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("Secure");
+  });
+
+  it("login is rate limited (429 after ~10 attempts)", async () => {
+    const email = "ratelimit-login@test.io";
+    const body = JSON.stringify({ email, password: "pw-12345678" });
+    await authFetch("/api/v1/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: "pw-12345678", name: "RL" }),
+    });
+    let saw429 = false;
+    for (let i = 0; i < 14; i++) {
+      const res = await authFetch("/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      if (res.status === 429) {
+        saw429 = true;
+        break;
+      }
+    }
+    expect(saw429).toBe(true);
   });
 });

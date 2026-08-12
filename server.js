@@ -87,12 +87,20 @@ const webhookLimiter = rateLimit({
   message: { error: 'Too Many Requests', message: 'IP Rate limit exceeded. Try again in an hour.' }
 });
 
+// Login is rate limited per IP (default 10 / min) to throttle password guessing.
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Too Many Requests', message: 'Too many login attempts. Try again in a minute.' }
+});
+
 app.use('/api/v1/analyze', apiLimiter);
 app.use('/api/v1/keys/generate', keyGenerationLimiter);
 app.use('/api/v1/integrations/hubspot', keyGenerationLimiter);
 app.use('/api/v1/integrations/salesforce', keyGenerationLimiter);
 app.use('/api/v1/checkout/session', keyGenerationLimiter);
 app.use('/api/webhooks/checkout', webhookLimiter);
+app.use('/api/v1/auth/login', loginLimiter);
 
 // Authentication & Quota Middleware for API
 function authenticateApiKey(req, res, next) {
@@ -162,7 +170,7 @@ app.post('/api/v1/auth/signup', (req, res) => {
     const user = createUser(email, passwordHash, name);
     const token = newUserSession(user.id);
     appendAuditLog({ userId: user.id, email: user.email, action: 'auth.signup' });
-    setSessionCookie(res, token);
+    setSessionCookie(res, token, req.secure || req.protocol === 'https');
     return res.status(201).json({ success: true, user: { id: user.id, email: user.email, name: user.name } });
   } catch (err) {
     if (String(err && err.message).toLowerCase().includes('unique')) {
@@ -183,7 +191,7 @@ app.post('/api/v1/auth/login', (req, res) => {
 
   const token = newUserSession(user.id);
   appendAuditLog({ userId: user.id, email: user.email, action: 'auth.login' });
-  setSessionCookie(res, token);
+  setSessionCookie(res, token, req.secure || req.protocol === 'https');
   return res.json({ success: true, user: { id: user.id, email: user.email, name: user.name } });
 });
 
@@ -193,7 +201,7 @@ app.post('/api/v1/auth/logout', (req, res) => {
     appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'auth.logout' });
     deleteSession(sessionUser.tokenHash);
   }
-  clearSessionCookie(res);
+  clearSessionCookie(res, req.secure || req.protocol === 'https');
   return res.json({ success: true });
 });
 
@@ -302,7 +310,7 @@ app.get('/api/v1/auth/oidc/callback', async (req, res) => {
     const user = upsertUserByEmail(email, name || undefined);
     const token = newUserSession(user.id);
     appendAuditLog({ userId: user.id, email: user.email, action: 'auth.oidc' });
-    setSessionCookie(res, token);
+    setSessionCookie(res, token, req.secure || req.protocol === 'https');
     return res.redirect('/dashboard.html');
   } catch (err) {
     return res.status(500).json({ error: 'OIDC Callback Failed', message: err.message });
@@ -436,7 +444,8 @@ app.get('/api/v1/keys/verify', (req, res) => {
   if (!record) {
     return res.status(404).json({ error: 'Key not found' });
   }
-  res.json({ success: true, data: record });
+  // Never echo the stored key (a SHA-256 hash); expose only the display prefix.
+  res.json({ success: true, data: { ...record, key: record.key_prefix || `${String(record.key).slice(0, 8)}…` } });
 });
 
 // Dynamic SVG Trust Badge Engine

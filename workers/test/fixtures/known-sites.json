@@ -13,7 +13,7 @@
   "stripe.com": ["Next.js"],
   "github.com": ["GitHub Pages"],
   "gitlab.com": ["Vue.js", "Cloudflare"],
-  "angular.io": ["Angular"],
+  "code.jquery.com": ["jQuery"],
   "gatsbyjs.com": ["Gatsby", "Netlify"],
   "svelte.dev": ["Svelte / SvelteKit"],
   "vuejs.org": ["Vue.js", "VitePress"],

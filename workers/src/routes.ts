@@ -73,6 +73,7 @@ const VISITOR_CORS_HEADERS: Record<string, string> = {
 const HOUR_MS = 60 * 60 * 1000;
 const KEY_GENERATION_RATE_MAX = 20;
 const WEBHOOK_RATE_MAX = 50;
+const LOGIN_RATE_MAX = 10;
 
 // OIDC SSO state: a single in-flight authorization (per isolate). The state is
 // minted by the login route and must be echoed back by the IdP on the callback.
@@ -343,7 +344,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
         success: true,
         user: { id: user.id, email: user.email, name: user.name },
       });
-      setSessionCookie(res, token);
+      setSessionCookie(res, token, url.protocol === "https:");
       return res;
     } catch (err) {
       if (String(errMessage(err)).toLowerCase().includes("unique")) {
@@ -355,6 +356,10 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
   if (pathname === "/api/v1/auth/login") {
     if (method !== "POST") return notFound(request);
+    // Throttle password guessing: 10 attempts / min per IP.
+    if (!(await checkRateLimit(env, `auth:login:${requestIp(request)}`, LOGIN_RATE_MAX, 60_000))) {
+      return rateLimited();
+    }
     const body = await readJson(request);
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
@@ -371,7 +376,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       success: true,
       user: { id: user.id, email: user.email, name: user.name },
     });
-    setSessionCookie(res, token);
+    setSessionCookie(res, token, url.protocol === "https:");
     return res;
   }
 
@@ -383,7 +388,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       await deleteSession(env, sessionUser.tokenHash);
     }
     const res = jsonResponse(200, { success: true });
-    clearSessionCookie(res);
+    clearSessionCookie(res, url.protocol === "https:");
     return res;
   }
 
@@ -483,7 +488,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
         status: 302,
         headers: { Location: new URL("/dashboard.html", request.url).toString() },
       });
-      setSessionCookie(res, token);
+      setSessionCookie(res, token, url.protocol === "https:");
       return res;
     } catch (err) {
       return jsonResponse(500, { error: "OIDC Callback Failed", message: errMessage(err) });
@@ -624,7 +629,11 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (!record) {
       return jsonResponse(404, { error: "Key not found" });
     }
-    return jsonResponse(200, { success: true, data: record });
+    // Never echo the stored key (a SHA-256 hash); expose only the display prefix.
+    return jsonResponse(200, {
+      success: true,
+      data: { ...record, key: record.key_prefix ?? `${record.key.slice(0, 8)}…` },
+    });
   }
 
   const badgeMatch = pathname.match(/^\/api\/v1\/badge\/(.+)$/);

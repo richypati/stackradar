@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import { getKeyUsage, getRecentRequests, getLatencyTrend, logWebhook, getWebhookLogs, createApiKey, getAuditLogs } from "../src/lib/db";
+import { getKeyUsage, getRecentRequests, getLatencyTrend, logWebhook, getWebhookLogs, createApiKey, getAuditLogs, hashApiKey } from "../src/lib/db";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
 
@@ -95,7 +95,7 @@ describe("audit log (accounts)", () => {
     expect(gen.status).toBe(200);
     const genJson = (await gen.json()) as { data: { key: string } };
     const keyRow = (await env.DB.prepare("SELECT id FROM api_keys WHERE key = ?")
-      .bind(genJson.data.key)
+      .bind(await hashApiKey(genJson.data.key))
       .first()) as { id: number };
 
     const del = await handleApi(
