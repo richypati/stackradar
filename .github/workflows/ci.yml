@@ -74,3 +74,6 @@ jobs:
     - name: Run Workers Test Suite
       working-directory: workers
       run: npm test
+      env:
+        # Gate the network accuracy harness (test/accuracy.test.ts) out of CI.
+        CI_SKIP_NETWORK: "1"
