@@ -457,6 +457,22 @@ async function testMonitor() {
     const sent = await runScheduledExport({ destUrl: 'http://127.0.0.1:9/none' });
     assert.strictEqual(sent, 0);
   });
+  await test('scheduled export returns 0 without crashing when the destination hangs (timeout)', async () => {
+    db.cacheDomain('wh-hang.example.com', { domain: 'wh-hang.example.com', tech_count: 1, scanned_at: '2026-08-11T00:00:00.000Z' }, 3600);
+    const originalFetch = globalThis.fetch;
+    let capturedSignal = null;
+    globalThis.fetch = async (_url, init) => {
+      capturedSignal = init ? init.signal : null;
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    };
+    try {
+      const sent = await runScheduledExport({ destUrl: 'http://127.0.0.1:12345/dump', token: 'test-token' });
+      assert.strictEqual(sent, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    assert.ok(capturedSignal instanceof AbortSignal, 'export POST should carry an AbortSignal');
+  });
   await test('scheduled export is a no-op when EXPORT_DEST_URL is unset', async () => {
     const prev = process.env.EXPORT_DEST_URL;
     delete process.env.EXPORT_DEST_URL;

@@ -485,6 +485,27 @@ describe("scheduled export (warehouse dump)", () => {
     expect(sent).toBe(0); // unreachable dest -> 0 sent, no crash
   });
 
+  test("scheduled export returns 0 without crashing when the destination hangs (timeout)", async () => {
+    await cacheDomain(env, "warehouse-hang.example.com", { domain: "warehouse-hang.example.com", tech_count: 1, scanned_at: "2026-08-11T00:00:00.000Z" }, 3600);
+
+    const captured: Array<{ init?: RequestInit }> = [];
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => {
+      captured.push({ init });
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+
+    const exportEnv = { ...env, EXPORT_TOKEN: "test-export-token" } as Env;
+    const sent = await runScheduledExport(exportEnv, "http://127.0.0.1:12345/dump");
+
+    expect(sent).toBe(0);
+    expect(captured.length).toBe(1);
+    expect(captured[0].init?.signal).toBeInstanceOf(AbortSignal);
+    const log = (await exportEnv.DB.prepare(
+      "SELECT status FROM webhook_logs WHERE domain = 'export' ORDER BY id DESC LIMIT 1",
+    ).first()) as { status: number } | null;
+    expect(log?.status).toBe(500);
+  });
+
   test("scheduled export is a no-op when EXPORT_DEST_URL is unset", async () => {
     const sent = await runScheduledExport(env);
     expect(sent).toBe(0);

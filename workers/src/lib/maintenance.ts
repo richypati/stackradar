@@ -75,7 +75,7 @@ export async function runScheduledExport(env: Env, destOverride?: string): Promi
     const chunk = lines.slice(i, i + EXPORT_CHUNK_SIZE);
     const body = chunk.join("\n") + "\n";
     try {
-      const res = await fetch(destUrl, { method: "POST", headers, body });
+      const res = await fetch(destUrl, { method: "POST", headers, body, signal: AbortSignal.timeout(30_000) });
       if (!res.ok) {
         await logWebhook(env, "export", destUrl, res.status);
         break;
