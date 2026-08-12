@@ -13,6 +13,10 @@ describe("prober", () => {
     expect(normalizeDomain("HTTPS://WWW.VERCEL.COM/pricing")).toBe("vercel.com");
   });
 
+  it("normalizeDomain strips ports", () => {
+    expect(normalizeDomain("example.com:8443")).toBe("example.com");
+  });
+
   it("analyzes a domain with a fallback result on network failure", async () => {
     const result = await analyzeDomain(env, "example.com");
     expect(result.domain).toBe("example.com");

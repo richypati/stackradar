@@ -46,6 +46,10 @@ describe("payments", () => {
     await expect(verifyLemonSqueezySignature(body, "deadbeef", secret)).resolves.toBe(false);
   });
 
+  it("bad-length webhook signature returns false, not throw", async () => {
+    await expect(verifyLemonSqueezySignature("{}", "deadbeef", "whsec_1")).resolves.toBe(false);
+  });
+
   it("allows test mode when the secret is unconfigured", async () => {
     await expect(verifyLemonSqueezySignature("body", "sig", "")).resolves.toBe(true);
     await expect(verifyLemonSqueezySignature("body", "", "secret")).resolves.toBe(true);

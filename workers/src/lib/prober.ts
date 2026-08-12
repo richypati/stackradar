@@ -86,6 +86,7 @@ export function normalizeDomain(input: string): string | null {
   let domain = input.trim().toLowerCase();
   domain = domain.replace(/^https?:\/\//, "");
   domain = domain.replace(/\/.*$/, "");
+  domain = domain.replace(/:\d+$/, "");
   domain = domain.replace(/^www\./, "");
   if (!isSafeDomain(domain)) return null;
   return domain;
