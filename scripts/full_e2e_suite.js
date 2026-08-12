@@ -163,7 +163,13 @@ async function stage3BatchExporter(page) {
   await assert(rowCount > 0, 3, `Batch table should contain result rows (found ${rowCount})`);
   const downloadVisible = await page.$eval('#download-csv-btn', el => getComputedStyle(el).display !== 'none');
   await assert(downloadVisible, 3, 'Download CSV button should be revealed after batch completes');
-  log(`   ✓ Batch analysis produced ${rowCount} enriched rows with CSV export ready`);
+  // Any angle-bracket markup in API/attacker-derived fields (server_header,
+  // tech names, status, spend) must be escaped, so the table must never
+  // contain an injected element — this is the escaping guarantee.
+  const batchHtml = await page.$eval('#batch-table-body', el => el.innerHTML || '');
+  await assert(!/<\s*img\b/i.test(batchHtml), 3, 'Batch rows must not contain an injected <img> element');
+  await assert(!/<\s*script\b/i.test(batchHtml), 3, 'Batch rows must not contain an injected <script> element');
+  log(`   ✓ Batch analysis produced ${rowCount} enriched rows with CSV export ready (no injected markup)`);
 }
 
 // ------------------------------------------------------------------
@@ -190,10 +196,45 @@ async function stage4VisitorRadar(page) {
   assert(snippet.includes('consent'), 4, 'embed snippet should include a consent flag');
   assert(!snippet.includes('hopeful-chandrasekhar.vercel.app'), 4, 'embed snippet must use the relative production host');
 
-  // Refresh the feed via the live button
-  await page.click('button:has-text("Refresh Visitor Feed")').catch(() => {});
+  // Refresh the feed via the live reload path (loadVisitorFeed is the handler
+  // the refresh button calls; puppeteer cannot target :has-text selectors).
+  await page.evaluate(() => { window.loadVisitorFeed && window.loadVisitorFeed(); });
   await new Promise(r => setTimeout(r, 1500));
   log('   ✓ Visitor radar feed rendered with identified corporate traffic');
+
+  // Stored-XSS regression: an attacker-supplied page_path containing markup
+  // must be rendered as escaped text, never parsed into live elements.
+  const xssPayload = '<img src=x onerror="window.__xss=1">';
+  const seededXss = await page.evaluate(async (payload) => {
+    const r = await fetch('/api/v1/visitor/identify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domain: 'example.com', path: payload })
+    });
+    return r.ok;
+  }, xssPayload);
+  await assert(seededXss, 4, 'Malicious visitor identify should be accepted for XSS testing');
+
+  await page.evaluate(() => {
+    window.__xss = undefined;
+  });
+  await page.evaluate(() => { window.loadVisitorFeed && window.loadVisitorFeed(); });
+  await page.waitForFunction(() => {
+    const body = document.querySelector('#visitor-table-body');
+    return body && (body.textContent || '').includes('<img src=x');
+  }, { timeout: 15000 });
+
+  const xssCheck = await page.$eval('#visitor-table-body', (el) => ({
+    textContent: el.textContent || '',
+    innerHTML: el.innerHTML || '',
+    imgCount: el.querySelectorAll('img').length,
+    xss: typeof window.__xss === 'undefined' ? 'undefined' : window.__xss
+  }));
+  await assert(xssCheck.textContent.includes(xssPayload), 4, 'Feed should render the payload as literal escaped text');
+  await assert(xssCheck.innerHTML.includes('&lt;img src=x'), 4, 'Feed row HTML should contain the escaped &lt;img form');
+  await assert(xssCheck.imgCount === 0, 4, `No <img> element should be created from the payload (found ${xssCheck.imgCount})`);
+  await assert(xssCheck.xss === 'undefined', 4, `Payload onerror must not execute (window.__xss=${xssCheck.xss})`);
+  log('   ✓ Radar feed escapes attacker-controlled page_path (no element injection, no execution)');
 }
 
 // ------------------------------------------------------------------

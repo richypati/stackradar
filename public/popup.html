@@ -40,6 +40,10 @@
   <a href="https://stackradar.stackradarapp.workers.dev/dashboard.html" target="_blank" class="btn">Open StackRadar Dashboard →</a>
 
   <script>
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
     document.addEventListener('DOMContentLoaded', async () => {
       try {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -63,7 +67,7 @@
           
           const techList = document.getElementById('ext-tech-list');
           if (data.tech_stack.length > 0) {
-            techList.innerHTML = data.tech_stack.map(t => `<span class="tech-tag">⚡ ${t.name}</span>`).join('');
+            techList.innerHTML = data.tech_stack.map(t => `<span class="tech-tag">⚡ ${esc(t.name)}</span>`).join('');
           } else {
             techList.innerHTML = '<span style="font-size:0.8rem; color:#64748b;">No public framework detected</span>';
           }

@@ -116,6 +116,10 @@
 
   <script src="/app.js"></script>
   <script>
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
     async function loadVisitorFeed() {
       const tbody = document.getElementById('visitor-table-body');
       try {
@@ -126,11 +130,11 @@
           tbody.innerHTML = json.data.map(v => `
             <tr style="border-bottom: 1px solid var(--border-color);">
               <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-dim);">${new Date(v.created_at).toLocaleTimeString()}</td>
-              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">${v.domain}</td>
-              <td style="padding: 0.75rem 0.5rem; font-weight: 800; color: #a78bfa;">${v.estimated_spend || '$0 / mo'}</td>
-              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); color: var(--accent);">${v.page_path}</td>
-              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); font-size: 0.85rem; color: var(--text-muted);">${v.visitor_ip}</td>
-              <td style="padding: 0.75rem 0.5rem; color: var(--text-muted);">${v.company || '—'}</td>
+              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">${esc(v.domain)}</td>
+              <td style="padding: 0.75rem 0.5rem; font-weight: 800; color: #a78bfa;">${esc(v.estimated_spend || '$0 / mo')}</td>
+              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); color: var(--accent);">${esc(v.page_path)}</td>
+              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); font-size: 0.85rem; color: var(--text-muted);">${esc(v.visitor_ip)}</td>
+              <td style="padding: 0.75rem 0.5rem; color: var(--text-muted);">${esc(v.company || '—')}</td>
             </tr>
           `).join('');
         } else {

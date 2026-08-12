@@ -114,6 +114,10 @@
 
   <script src="/app.js"></script>
   <script>
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
     async function loadTrackedDomains() {
       const tbody = document.getElementById('tracked-table-body');
       try {
@@ -123,10 +127,10 @@
         if (json.success && Array.isArray(json.data) && json.data.length > 0) {
           tbody.innerHTML = json.data.map(item => `
             <tr style="border-bottom: 1px solid var(--border-color);">
-              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">${item.domain}</td>
+              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">${esc(item.domain)}</td>
               <td style="padding: 0.75rem 0.5rem;"><span class="status-badge online">ACTIVE MONITORING</span></td>
               <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-dim);">${new Date(item.created_at).toLocaleDateString()}</td>
-              <td style="padding: 0.75rem 0.5rem;"><a href="/report/${item.domain}" target="_blank" class="btn btn-secondary btn-sm">Inspect Stack</a></td>
+              <td style="padding: 0.75rem 0.5rem;"><a href="/report/${encodeURIComponent(esc(item.domain))}" target="_blank" class="btn btn-secondary btn-sm">Inspect Stack</a></td>
             </tr>
           `).join('');
         } else {
