@@ -333,7 +333,7 @@ async function testSignatures() {
   });
 
   await test('returns empty for unknown fingerprints', () => {
-    assert.strictEqual(matchSignatures({ server: 'nginx/1.2' }, '<html>nothing here</html>').length, 0);
+    assert.strictEqual(matchSignatures({ 'x-unknown-fingerprint': 'zzz' }, '<html>nothing here</html>').length, 0);
     assert.strictEqual(matchSignatures({}, '').length, 0);
     assert.strictEqual(matchSignatures(null, null).length, 0);
   });
@@ -344,14 +344,16 @@ async function testSignatures() {
     assert.ok(names.includes('Vercel'), 'should match Vercel via uppercase header key');
   });
 
-  await test('signature DB has 30+ entries with required fields', () => {
-    assert.ok(SIGNATURES.length >= 30, `signature DB should have 30+ entries (has ${SIGNATURES.length})`);
+  await test('signature DB has 300+ entries with required fields, source and evidence', () => {
+    assert.ok(SIGNATURES.length >= 300, `signature DB should have 300+ entries (has ${SIGNATURES.length})`);
     for (const sig of SIGNATURES) {
       assert.ok(sig.name, 'signature requires a name');
       assert.ok(sig.category, 'signature requires a category');
       assert.ok(typeof sig.confidence === 'string', 'signature requires confidence');
       assert.ok(Number.isFinite(sig.estimated_cost ?? 0), 'signature cost must be numeric');
       assert.ok(Array.isArray(sig.htmlPatterns) && typeof sig.headers === 'object', 'signature requires htmlPatterns + headers');
+      assert.strictEqual(typeof sig.source, 'string', 'signature requires a source');
+      assert.ok(Array.isArray(sig.evidence) && sig.evidence.length > 0, 'signature requires non-empty evidence');
     }
   });
 
