@@ -1,6 +1,19 @@
-import { env } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { describe, it, test, expect } from "vitest";
-import { createApiKey, getApiKey, cacheDomain, getCachedDomain, getRecentVisitors, logVisitor, purgeOldVisitors } from "../src/lib/db";
+import {
+  createApiKey,
+  getApiKey,
+  cacheDomain,
+  getCachedDomain,
+  getRecentVisitors,
+  logVisitor,
+  purgeOldVisitors,
+  createUser,
+  getUserByEmail,
+  createSession,
+  getUserBySessionTokenHash,
+  deleteSession,
+} from "../src/lib/db";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
 
@@ -133,5 +146,80 @@ describe("db", () => {
     expect(body.data.length).toBeGreaterThan(0);
     expect(body.data.every((v) => v.owner_email === "owner@test.io")).toBe(true);
     expect(body.data.some((v) => v.domain === "sandbox-visitor.com")).toBe(false);
+  });
+});
+
+describe("users & sessions (db)", () => {
+  it("creates and retrieves a user", async () => {
+    const user = await createUser(env, "dbuser@test.io", "pbkdf2:100000$salt$hash", "DB User");
+    expect(user.id).toBeGreaterThan(0);
+    const got = await getUserByEmail(env, "dbuser@test.io");
+    expect(got?.email).toBe("dbuser@test.io");
+    expect(got?.name).toBe("DB User");
+  });
+
+  it("creates, finds, and deletes a session", async () => {
+    const user = await createUser(env, "dbsess@test.io", "pbkdf2:100000$salt$hash", "S");
+    const tokenHash = "deadbeef".repeat(8);
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    await createSession(env, tokenHash, user.id, expiresAt);
+    const row = await getUserBySessionTokenHash(env, tokenHash);
+    expect(row?.email).toBe("dbsess@test.io");
+    await deleteSession(env, tokenHash);
+    const gone = await getUserBySessionTokenHash(env, tokenHash);
+    expect(gone).toBeNull();
+  });
+});
+
+describe("auth routes", () => {
+  const BASE = "https://stackradar.stackradarapp.workers.dev";
+
+  function post(path: string, body: unknown) {
+    return SELF.fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("signup, login, and me round-trip", async () => {
+    const email = `auth-${Date.now()}@test.io`;
+    const signup = await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "A" });
+    expect(signup.status).toBe(201);
+    const signupCookie = signup.headers.get("set-cookie");
+    expect(signupCookie).toContain("sr_session=");
+
+    const login = await post("/api/v1/auth/login", { email, password: "pw-12345678" });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get("set-cookie");
+    expect(cookie).toContain("sr_session=");
+    const token = cookie!.split(";")[0].split("=")[1];
+
+    const me = await SELF.fetch(`${BASE}/api/v1/auth/me`, { headers: { cookie: `sr_session=${token}` } });
+    expect(me.status).toBe(200);
+    const user = (await me.json()) as { id: number; email: string; name: string | null };
+    expect(user.email).toBe(email);
+    expect(user.name).toBe("A");
+    expect(Number.isInteger(user.id)).toBe(true);
+  });
+
+  it("rejects a wrong password with 401", async () => {
+    const email = `wrongpw-${Date.now()}@test.io`;
+    await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "W" });
+    const res = await post("/api/v1/auth/login", { email, password: "wrong-password" });
+    expect(res.status).toBe(401);
+  });
+
+  it("rejects duplicate email signup with 409", async () => {
+    const email = `dup-${Date.now()}@test.io`;
+    const first = await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "D" });
+    expect(first.status).toBe(201);
+    const res = await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "D2" });
+    expect(res.status).toBe(409);
+  });
+
+  it("me without a cookie returns 401", async () => {
+    const res = await SELF.fetch(`${BASE}/api/v1/auth/me`);
+    expect(res.status).toBe(401);
   });
 });

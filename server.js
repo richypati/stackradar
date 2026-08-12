@@ -15,8 +15,19 @@ const {
   purgeOldVisitors,
   deleteVisitorRows,
   addTrackedDomain,
-  getTrackedDomains
+  getTrackedDomains,
+  getUserByEmail,
+  createUser,
+  deleteSession
 } = require('./lib/db');
+const {
+  hashPassword,
+  verifyPassword,
+  setSessionCookie,
+  clearSessionCookie,
+  getSessionUser,
+  newUserSession
+} = require('./lib/auth');
 const { analyzeDomain } = require('./lib/prober');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG } = require('./lib/seo');
 
@@ -109,6 +120,70 @@ function authenticateApiKey(req, res, next) {
   
   next();
 }
+
+// ----------------------------------------------------
+// ACCOUNTS: signup / login / logout / me
+// ----------------------------------------------------
+app.post('/api/v1/auth/signup', (req, res) => {
+  const { email: rawEmail, password, name: rawName } = req.body || {};
+  const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+  const name = typeof rawName === 'string' && rawName.trim().length > 0 ? rawName.trim() : null;
+
+  if (!email || !email.includes('@') || typeof password !== 'string' || password.length < 8) {
+    return res.status(400).json({
+      error: 'Bad Request',
+      message: 'A valid email address and a password of at least 8 characters are required.'
+    });
+  }
+
+  if (getUserByEmail(email)) {
+    return res.status(409).json({ error: 'Conflict', message: 'An account with this email already exists.' });
+  }
+
+  try {
+    const passwordHash = hashPassword(password);
+    const user = createUser(email, passwordHash, name);
+    const token = newUserSession(user.id);
+    setSessionCookie(res, token);
+    return res.status(201).json({ success: true, user: { id: user.id, email: user.email, name: user.name } });
+  } catch (err) {
+    if (String(err && err.message).toLowerCase().includes('unique')) {
+      return res.status(409).json({ error: 'Conflict', message: 'An account with this email already exists.' });
+    }
+    return res.status(500).json({ error: 'Signup Failed', message: err.message });
+  }
+});
+
+app.post('/api/v1/auth/login', (req, res) => {
+  const { email: rawEmail, password } = req.body || {};
+  const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+
+  const user = getUserByEmail(email);
+  if (!user || typeof password !== 'string' || !verifyPassword(password, user.password_hash)) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Invalid email or password.' });
+  }
+
+  const token = newUserSession(user.id);
+  setSessionCookie(res, token);
+  return res.json({ success: true, user: { id: user.id, email: user.email, name: user.name } });
+});
+
+app.post('/api/v1/auth/logout', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (sessionUser) {
+    deleteSession(sessionUser.tokenHash);
+  }
+  clearSessionCookie(res);
+  return res.json({ success: true });
+});
+
+app.get('/api/v1/auth/me', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  return res.json({ id: sessionUser.id, email: sessionUser.email, name: sessionUser.name });
+});
 
 // ----------------------------------------------------
 // API ROUTES

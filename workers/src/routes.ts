@@ -18,8 +18,22 @@ import {
   logWebhook,
   getWebhookLogs,
   checkRateLimit,
+  getUserByEmail,
+  createUser,
+  createSession,
+  deleteSession,
   type ApiKeyRecord,
 } from "./lib/db";
+import {
+  hashPassword,
+  verifyPassword,
+  newSessionToken,
+  sha256Hex,
+  setSessionCookie,
+  clearSessionCookie,
+  sessionExpiryDate,
+  getSessionUser,
+} from "./lib/auth";
 import { analyzeDomain } from "./lib/prober";
 import { checkTrackedDomainForChanges } from "./lib/alerts";
 import {
@@ -57,6 +71,11 @@ function rateLimited(): Response {
 
 function visitorPreflight(): Response {
   return new Response(null, { status: 204, headers: VISITOR_CORS_HEADERS });
+}
+
+async function createUserSession(env: PaymentEnv, token: string, userId: number): Promise<void> {
+  const tokenHash = await sha256Hex(token);
+  await createSession(env, tokenHash, userId, sessionExpiryDate());
 }
 
 function jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response {
@@ -210,6 +229,85 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
   }
 
   // ----- API routes -----
+  // ----- Accounts: signup / login / logout / me -----
+  if (pathname === "/api/v1/auth/signup") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    const name = typeof body.name === "string" && body.name.trim().length > 0 ? body.name.trim() : null;
+
+    if (!email || !email.includes("@") || password.length < 8) {
+      return jsonResponse(400, {
+        error: "Bad Request",
+        message: "A valid email address and a password of at least 8 characters are required.",
+      });
+    }
+
+    if (await getUserByEmail(env, email)) {
+      return jsonResponse(409, { error: "Conflict", message: "An account with this email already exists." });
+    }
+
+    try {
+      const passwordHash = await hashPassword(password);
+      const user = await createUser(env, email, passwordHash, name ?? undefined);
+      const token = newSessionToken();
+      await createUserSession(env, token, user.id);
+      const res = jsonResponse(201, {
+        success: true,
+        user: { id: user.id, email: user.email, name: user.name },
+      });
+      setSessionCookie(res, token);
+      return res;
+    } catch (err) {
+      if (String(errMessage(err)).toLowerCase().includes("unique")) {
+        return jsonResponse(409, { error: "Conflict", message: "An account with this email already exists." });
+      }
+      return jsonResponse(500, { error: "Signup Failed", message: errMessage(err) });
+    }
+  }
+
+  if (pathname === "/api/v1/auth/login") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+
+    const user = await getUserByEmail(env, email);
+    if (!user || !(await verifyPassword(password, user.password_hash))) {
+      return jsonResponse(401, { error: "Unauthorized", message: "Invalid email or password." });
+    }
+
+    const token = newSessionToken();
+    await createUserSession(env, token, user.id);
+    const res = jsonResponse(200, {
+      success: true,
+      user: { id: user.id, email: user.email, name: user.name },
+    });
+    setSessionCookie(res, token);
+    return res;
+  }
+
+  if (pathname === "/api/v1/auth/logout") {
+    if (method !== "POST") return notFound(request);
+    const sessionUser = await getSessionUser(request, env);
+    if (sessionUser) {
+      await deleteSession(env, sessionUser.tokenHash);
+    }
+    const res = jsonResponse(200, { success: true });
+    clearSessionCookie(res);
+    return res;
+  }
+
+  if (pathname === "/api/v1/auth/me") {
+    if (method !== "GET") return notFound(request);
+    const sessionUser = await getSessionUser(request, env);
+    if (!sessionUser) {
+      return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
+    }
+    return jsonResponse(200, { id: sessionUser.id, email: sessionUser.email, name: sessionUser.name });
+  }
+
   if (pathname === "/api/v1/analyze") {
     if (method !== "POST") return notFound(request);
     const auth = await authenticateApiKey(request, env);

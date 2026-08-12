@@ -461,6 +461,76 @@ async function testAlerts() {
 }
 
 // ------------------------------------------------------------------
+// 8b. Accounts: signup / login / me
+// ------------------------------------------------------------------
+async function testAuth() {
+  console.log('\n▶ 8b. Accounts: signup / login / me (/api/v1/auth)');
+  const email = `auth_${Date.now()}@test.io`;
+  const password = 'pw-12345678';
+
+  await test('signup creates an account: 201 + session cookie', async () => {
+    const res = await jpost('/api/v1/auth/signup', { email, password, name: 'Auth Tester' });
+    assert.strictEqual(res.status, 201);
+    const cookie = res.headers.get('set-cookie');
+    assert.ok(cookie && cookie.includes('sr_session='), 'signup should set the sr_session cookie');
+    const json = await res.json();
+    assert.strictEqual(json.user.email, email);
+    assert.strictEqual(json.user.name, 'Auth Tester');
+  });
+
+  await test('login returns 200 + session cookie', async () => {
+    const res = await jpost('/api/v1/auth/login', { email, password });
+    assert.strictEqual(res.status, 200);
+    const cookie = res.headers.get('set-cookie');
+    assert.ok(cookie && cookie.includes('sr_session='), 'login should set the sr_session cookie');
+    const json = await res.json();
+    assert.strictEqual(json.user.email, email);
+  });
+
+  await test('GET /api/v1/auth/me returns the user with a valid session cookie', async () => {
+    const login = await jpost('/api/v1/auth/login', { email, password });
+    const cookie = login.headers.get('set-cookie');
+    const me = await fetch(`${BASE_URL}/api/v1/auth/me`, { headers: { cookie } });
+    assert.strictEqual(me.status, 200);
+    const json = await me.json();
+    assert.strictEqual(json.email, email);
+    assert.strictEqual(json.name, 'Auth Tester');
+    assert.ok(Number.isInteger(json.id), 'me should include the numeric user id');
+  });
+
+  await test('rejects a wrong password with 401', async () => {
+    const res = await jpost('/api/v1/auth/login', { email, password: 'wrong-password' });
+    assert.strictEqual(res.status, 401);
+  });
+
+  await test('rejects duplicate email signup with 409', async () => {
+    const res = await jpost('/api/v1/auth/signup', { email, password, name: 'Duplicate' });
+    assert.strictEqual(res.status, 409);
+  });
+
+  await test('GET /api/v1/auth/me without a cookie returns 401', async () => {
+    const me = await fetch(`${BASE_URL}/api/v1/auth/me`);
+    assert.strictEqual(me.status, 401);
+  });
+
+  await test('logout clears the session cookie', async () => {
+    const login = await jpost('/api/v1/auth/login', { email, password });
+    const cookie = login.headers.get('set-cookie');
+    const logout = await fetch(`${BASE_URL}/api/v1/auth/logout`, { method: 'POST', headers: { cookie } });
+    assert.strictEqual(logout.status, 200);
+    const cleared = logout.headers.get('set-cookie');
+    assert.ok(cleared && cleared.includes('sr_session=;'), 'logout should clear the cookie');
+    const me = await fetch(`${BASE_URL}/api/v1/auth/me`, { headers: { cookie } });
+    assert.strictEqual(me.status, 401);
+  });
+
+  await test('rejects signup with a short password (400)', async () => {
+    const res = await jpost('/api/v1/auth/signup', { email: `short_${Date.now()}@test.io`, password: 'short' });
+    assert.strictEqual(res.status, 400);
+  });
+}
+
+// ------------------------------------------------------------------
 // 9. SVG badge
 // ------------------------------------------------------------------
 async function testBadge() {
@@ -823,6 +893,7 @@ async function main() {
     await testQuota();
     await testBatch();
     await testVisitors();
+    await testAuth();
     await testAlerts();
     await testBadge();
     await testWebhookTrigger();

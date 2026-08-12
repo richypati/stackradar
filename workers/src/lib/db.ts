@@ -63,6 +63,60 @@ export const TIER_QUOTAS: Record<string, number> = {
   scale: 500000,
 };
 
+export interface UserRecord {
+  id: number;
+  email: string;
+  password_hash: string;
+  name: string | null;
+  created_at?: string;
+}
+
+export interface SessionUserRow {
+  token_hash: string;
+  user_id: number;
+  expires_at: string;
+  email: string;
+  name: string | null;
+}
+
+export async function createUser(env: Env, email: string, passwordHash: string, name?: string): Promise<UserRecord> {
+  await env.DB.prepare("INSERT INTO users (email, password_hash, name) VALUES (?, ?, ?)")
+    .bind(email, passwordHash, name || null)
+    .run();
+  const row = (await env.DB.prepare("SELECT * FROM users WHERE email = ?")
+    .bind(email)
+    .first()) as UserRecord;
+  return row;
+}
+
+export async function getUserByEmail(env: Env, email: string): Promise<UserRecord | null> {
+  const row = (await env.DB.prepare("SELECT * FROM users WHERE email = ?")
+    .bind(email)
+    .first()) as UserRecord | null;
+  return row;
+}
+
+export async function createSession(env: Env, tokenHash: string, userId: number, expiresAt: string): Promise<void> {
+  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+    .bind(tokenHash, userId, expiresAt)
+    .run();
+}
+
+export async function deleteSession(env: Env, tokenHash: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+}
+
+export async function getUserBySessionTokenHash(env: Env, tokenHash: string): Promise<SessionUserRow | null> {
+  const row = (await env.DB.prepare(
+    `SELECT s.token_hash, s.user_id, s.expires_at, u.email, u.name
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ?`
+  )
+    .bind(tokenHash)
+    .first()) as SessionUserRow | null;
+  return row;
+}
+
 export function getNextResetDate(): string {
   const d = new Date();
   d.setMonth(d.getMonth() + 1);
