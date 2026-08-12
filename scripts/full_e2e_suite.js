@@ -186,6 +186,10 @@ async function stage4VisitorRadar(page) {
   const rowCount = await page.$$eval('#visitor-table-body tr', rows => rows.length);
   await assert(rowCount > 0, 4, `Visitor feed should render at least one row (found ${rowCount})`);
 
+  const snippet = await page.$eval('#radar-embed-code', el => el.textContent || '');
+  assert(snippet.includes('consent'), 4, 'embed snippet should include a consent flag');
+  assert(!snippet.includes('hopeful-chandrasekhar.vercel.app'), 4, 'embed snippet must use the relative production host');
+
   // Refresh the feed via the live button
   await page.click('button:has-text("Refresh Visitor Feed")').catch(() => {});
   await new Promise(r => setTimeout(r, 1500));

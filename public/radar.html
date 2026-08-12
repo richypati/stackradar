@@ -46,7 +46,22 @@
     <div class="card" style="margin-bottom: 2.5rem;">
       <h3>Embed 1-Line Snippet on Your Website</h3>
       <p style="font-size: 0.9rem; margin: 0.5rem 0;">Paste this script in your website <code>&lt;head&gt;</code> to record visitor activity (IP + page + estimated spend) in your feed:</p>
-      <pre class="code-block" style="margin-top: 0;">&lt;script src="https://stackradar.stackradarapp.workers.dev/radar.js" async&gt;&lt;/script&gt;</pre>
+      <pre id="radar-embed-code" class="code-block" style="margin-top: 0;">&lt;script src="https://stackradar.stackradarapp.workers.dev/radar.js" async data-stackradar-consent="true"&gt;&lt;/script&gt;</pre>
+      <label style="display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; font-size: 0.9rem; cursor: pointer;">
+        <input type="checkbox" id="radar-consent-toggle" checked> Opt in: record visitor IP &amp; page activity (privacy consent)
+      </label>
+      <script>
+        (function () {
+          var pre = document.getElementById('radar-embed-code');
+          var toggle = document.getElementById('radar-consent-toggle');
+          var WITH_CONSENT = '<script src="https://stackradar.stackradarapp.workers.dev/radar.js" async data-stackradar-consent="true"><\/script>';
+          var WITHOUT_CONSENT = '<script src="https://stackradar.stackradarapp.workers.dev/radar.js" async><\/script>';
+          if (!pre || !toggle) return;
+          toggle.addEventListener('change', function () {
+            pre.textContent = toggle.checked ? WITH_CONSENT : WITHOUT_CONSENT;
+          });
+        })();
+      </script>
     </div>
 
     <!-- Live Visitor Feed Table -->
