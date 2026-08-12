@@ -1407,6 +1407,128 @@ describe("visitor enrichment (D1)", () => {
     expect(result).toEqual({ source: "none" });
   });
 
+  it("provider mode never calls the provider for a spoofed / sentinel IP", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls++;
+      return new Response("{}", { status: 200 });
+    });
+    const providerEnv = {
+      ...env,
+      ENRICHMENT_MODE: "provider",
+      ENRICHMENT_PROVIDER_URL: "http://127.0.0.1:9/enrich",
+      ENRICHMENT_PROVIDER_TOKEN: "test-token",
+    } as Env;
+    for (const badIp of ["not-an-ip", "1.2.3", "0.0.0.0", "999.1.1.1"]) {
+      const result = await enrichCompany(providerEnv, badIp);
+      expect(result).toEqual({ source: "none" });
+    }
+    expect(calls).toBe(0);
+  });
+
+  it("provider mode still enriches a valid private IP", async () => {
+    const calls: Array<{ ip: string }> = [];
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(JSON.parse(init?.body as string) as { ip: string });
+      return new Response(JSON.stringify({ company: "Private Co" }), { status: 200 });
+    });
+    const providerEnv = {
+      ...env,
+      ENRICHMENT_MODE: "provider",
+      ENRICHMENT_PROVIDER_URL: "http://127.0.0.1:9/enrich",
+      ENRICHMENT_PROVIDER_TOKEN: "test-token",
+    } as Env;
+    const result = await enrichCompany(providerEnv, "10.20.30.40");
+    expect(result).toEqual({ company: "Private Co", source: "provider" });
+    expect(calls).toEqual([{ ip: "10.20.30.40" }]);
+  });
+
+  it("identify with a spoofed IP never calls the enrichment provider", async () => {
+    await cacheDomain(
+      env,
+      "spoofed-ip.example.com",
+      {
+        domain: "spoofed-ip.example.com",
+        status: "online",
+        tech_count: 1,
+        estimated_monthly_spend: "$0 / mo",
+        scanned_at: new Date().toISOString(),
+      },
+      3600,
+    );
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls++;
+      return new Response("not found", { status: 404 });
+    });
+    const providerEnv = {
+      ...env,
+      ENRICHMENT_MODE: "provider",
+      ENRICHMENT_PROVIDER_URL: "http://127.0.0.1:9/enrich",
+      ENRICHMENT_PROVIDER_TOKEN: "test-token",
+    } as Env;
+    for (const badIp of ["not-an-ip", "1.2.3"]) {
+      const identify = await handleApi(
+        new Request("https://example.com/api/v1/visitor/identify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": badIp },
+          body: JSON.stringify({ domain: "spoofed-ip.example.com", path: "/x" }),
+        }),
+        providerEnv as unknown as PaymentEnv,
+        fakeCtx(),
+      );
+      expect(identify.status).toBe(200);
+      const body = (await identify.json()) as { company: string | null; company_source: string | null };
+      expect(body.company_source).toBe("none");
+      expect(body.company).toBeNull();
+    }
+    expect(calls).toBe(0);
+  });
+
+  it("identify with a valid private IP still enriches per mode", async () => {
+    await cacheDomain(
+      env,
+      "private-ip.example.com",
+      {
+        domain: "private-ip.example.com",
+        status: "online",
+        tech_count: 1,
+        estimated_monthly_spend: "$0 / mo",
+        scanned_at: new Date().toISOString(),
+      },
+      3600,
+    );
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("http://127.0.0.1:9/enrich")) {
+        calls.push((JSON.parse(init?.body as string) as { ip: string }).ip);
+        return new Response(JSON.stringify({ company: "Private Co" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    const providerEnv = {
+      ...env,
+      ENRICHMENT_MODE: "provider",
+      ENRICHMENT_PROVIDER_URL: "http://127.0.0.1:9/enrich",
+      ENRICHMENT_PROVIDER_TOKEN: "test-token",
+    } as Env;
+    const identify = await handleApi(
+      new Request("https://example.com/api/v1/visitor/identify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "10.20.30.40" },
+        body: JSON.stringify({ domain: "private-ip.example.com", path: "/x" }),
+      }),
+      providerEnv as unknown as PaymentEnv,
+      fakeCtx(),
+    );
+    expect(identify.status).toBe(200);
+    const body = (await identify.json()) as { company: string | null; company_source: string | null };
+    expect(body.company_source).toBe("provider");
+    expect(body.company).toBe("Private Co");
+    expect(calls).toEqual(["10.20.30.40"]);
+  });
+
   it("identify stores and returns the company; the feed includes it", async () => {
     await cacheDomain(
       env,

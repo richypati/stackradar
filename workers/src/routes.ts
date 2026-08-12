@@ -74,7 +74,7 @@ import {
   type CrmProvider,
   type IntegrationsEnv,
 } from "./lib/integrations";
-import { enrichCompany } from "./lib/enrichment";
+import { enrichCompany, isPlausibleClientIp } from "./lib/enrichment";
 
 type JsonObject = Record<string, unknown>;
 
@@ -95,6 +95,16 @@ const FORGOT_RATE_MAX = 5;
 // Verification-link resend spam: 5 requests / min per IP. Throttles valid AND
 // invalid requests alike so the endpoint's uniform 200 cannot be probed.
 const VERIFY_RESEND_RATE_MAX = 5;
+// Unauthenticated visitor identify: 30 requests / min per IP. It crawls the
+// submitted domain AND (when enrichment is enabled) performs an outbound
+// PTR/provider lookup per request, so it must be throttled or an attacker can
+// burn outbound calls and poison visitor_logs.company with a spoofed IP.
+const VISITOR_IDENTIFY_RATE_MAX = 30;
+
+// Passed to enrichCompany (and stored) when the client IP is spoofed or not a
+// plausible IPv4/IPv6. It is rejected by enrichCompany before any network call,
+// so enrichment degrades to { source: "none" } without an outbound lookup.
+const SAFE_CLIENT_IP = "0.0.0.0";
 
 // OIDC SSO state: a single in-flight authorization (per isolate). The state is
 // minted by the login route and must be echoed back by the IdP on the callback.
@@ -426,7 +436,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (result === "expired") {
       return jsonResponse(400, {
         error: "Expired Token",
-        message: "The verification link has expired. Please sign up again to receive a new one.",
+        message: "Your verification link has expired. Request a new one below.",
       });
     }
     return jsonResponse(400, {
@@ -453,7 +463,15 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
         const user = await getUserByEmail(env, email);
         if (user && user.email_verified !== 1) {
           const { token } = await createVerificationToken(env, user.id);
-          await sendVerificationEmail(env, { to: user.email, token, origin: url.origin });
+          // Fire-and-forget to match the Express build (parity): a slow mail
+          // provider must never delay this response. waitUntil keeps the
+          // delivery alive in the background after the 200 is returned.
+          const delivery = sendVerificationEmail(env, { to: user.email, token, origin: url.origin }).catch((err) => {
+            // A delivery failure must never diverge the response for a valid
+            // user from the unknown/verified paths: the endpoint answers 200.
+            console.error("[verify/resend] verification email delivery failed:", errMessage(err));
+          });
+          ctx.waitUntil(delivery);
         }
       } catch (err) {
         // A delivery failure must never diverge the response for a valid user
@@ -932,7 +950,17 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
   if (pathname === "/api/v1/visitor/identify") {
     if (method !== "POST") return notFound(request);
-    const ip = request.headers.get("x-forwarded-for") || "127.0.0.1";
+    // Throttle the unauthenticated crawl + enrichment: 30 requests / min per IP
+    // (scoped on the trusted CF-Connecting-IP when available).
+    if (!(await checkRateLimit(env, `visitor:identify:${requestIp(request)}`, VISITOR_IDENTIFY_RATE_MAX, 60_000))) {
+      return rateLimited();
+    }
+    // Never trust the client-supplied x-forwarded-for blindly: a spoofed value
+    // must not be enriched (an attacker could poison visitor_logs.company) nor
+    // stored raw. Fall back to the 0.0.0.0 sentinel, which enrichCompany
+    // rejects before any outbound call, returning { source: "none" }.
+    const rawIp = requestIp(request);
+    const ip = isPlausibleClientIp(rawIp) ? rawIp : SAFE_CLIENT_IP;
     const body = await readJson(request);
     const domain = (body.domain as string) ?? "anonymous-visitor.com";
     const path = (body.path as string) ?? "/";

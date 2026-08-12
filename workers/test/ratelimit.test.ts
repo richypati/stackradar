@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, test, expect } from "vitest";
-import { checkRateLimit } from "../src/lib/db";
+import { checkRateLimit, cacheDomain } from "../src/lib/db";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
 
@@ -34,6 +34,29 @@ function forgotReq(email: string, ip = "127.0.0.1") {
     headers: { "Content-Type": "application/json", "x-forwarded-for": ip },
     body: JSON.stringify({ email }),
   });
+}
+
+function identifyReq(domain = "rl-visitor.example.com", ip = "127.0.0.1") {
+  return new Request("https://example.com/api/v1/visitor/identify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-forwarded-for": ip },
+    body: JSON.stringify({ domain, path: "/" }),
+  });
+}
+
+async function seedCachedDomain(domain: string) {
+  await cacheDomain(
+    env,
+    domain,
+    {
+      domain,
+      status: "online",
+      tech_count: 1,
+      estimated_monthly_spend: "$0 / mo",
+      scanned_at: new Date().toISOString(),
+    },
+    3600,
+  );
 }
 
 async function seedRateLimit(scope: string, count: number, windowStart: number) {
@@ -203,5 +226,30 @@ describe("rate limiting", () => {
     const res = await handleApi(forgotReq("blocked@test.io", "203.0.113.90"), apiEnv(), fakeCtx());
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
+  });
+
+  test("visitor identify returns 429 when the IP is pre-seeded over the limit", async () => {
+    await seedRateLimit("visitor:identify:203.0.113.30", 30, Date.now());
+    const res = await handleApi(identifyReq("rl-visitor.example.com", "203.0.113.30"), apiEnv(), fakeCtx());
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
+  });
+
+  test("visitor identify: 31 rapid calls -> at least one 429 (crawl + enrichment throttle)", async () => {
+    // Serve the analysis from the deterministic cache so the loop only proves
+    // the 30/min visitor:identify limit (no live crawls / no network).
+    await seedCachedDomain("rl-visitor-ratelimit.example.com");
+    const ip = "198.51.100.31";
+    let saw429 = false;
+    for (let i = 0; i < 31; i++) {
+      const res = await handleApi(identifyReq("rl-visitor-ratelimit.example.com", ip), apiEnv(), fakeCtx());
+      if (res.status === 429) {
+        saw429 = true;
+        expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
+        break;
+      }
+      expect(res.status).toBe(200);
+    }
+    expect(saw429).toBe(true);
   });
 });

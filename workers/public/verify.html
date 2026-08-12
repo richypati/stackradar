@@ -135,15 +135,30 @@
             body: JSON.stringify({ email: email })
           })
             .then(function (res) {
-              return res.json().catch(function () { return {}; });
+              return res.json().catch(function () { return {}; }).then(function (json) {
+                return { ok: res.ok, status: res.status, json: json };
+              });
             })
-            .then(function () {
-              form.style.display = 'none';
-              confirmation.textContent = 'A new verification link is on its way to ' + email + ' — check your inbox.';
+            .then(function (r) {
+              if (r.ok) {
+                form.style.display = 'none';
+                confirmation.style.color = 'var(--text-muted)';
+                confirmation.textContent = 'A new verification link is on its way to ' + email + ' — check your inbox.';
+              } else {
+                // Non-2xx (e.g. the 429 rate limit) must surface the error
+                // instead of claiming a link was sent.
+                button.disabled = false;
+                button.textContent = 'Request a new verification link';
+                confirmation.style.color = 'var(--danger)';
+                confirmation.textContent =
+                  (r.json && (r.json.message || r.json.error)) ||
+                  'That request could not be completed — please wait a minute and try again.';
+              }
             })
             .catch(function () {
               button.disabled = false;
               button.textContent = 'Request a new verification link';
+              confirmation.style.color = 'var(--danger)';
               confirmation.textContent = 'Something went wrong — please try again.';
             });
         });

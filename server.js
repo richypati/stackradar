@@ -56,7 +56,7 @@ const {
 } = require('./lib/auth');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('./lib/mailer');
 const { analyzeDomain } = require('./lib/prober');
-const { enrichCompany } = require('./lib/enrichment');
+const { enrichCompany, isPlausibleClientIp } = require('./lib/enrichment');
 const { mapAnalysisToCrmPayload, pushToCrm, credentialsError } = require('./lib/integrations');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG, toCsv } = require('./lib/seo');
 
@@ -127,6 +127,20 @@ const resendLimiter = rateLimit({
   message: { error: 'Too Many Requests', message: 'Too many verification link requests. Try again in a minute.' }
 });
 
+// Unauthenticated visitor identify is rate limited per IP (30 / min). It crawls
+// the submitted domain AND (when enrichment is enabled) performs an outbound
+// PTR/provider lookup per request, so it must be throttled or an attacker can
+// burn outbound calls and poison visitor_logs.company with a spoofed IP.
+// The key is req.ip (the TCP peer — never the client-supplied x-forwarded-for),
+// and the xForwardedForHeader validation is disabled because this endpoint
+// legitimately receives that header without us trusting it for rate limiting.
+const visitorLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  validate: { xForwardedForHeader: false },
+  message: { error: 'Too Many Requests', message: 'Too many identify requests. Try again in a minute.' }
+});
+
 app.use('/api/v1/analyze', apiLimiter);
 app.use('/api/v1/keys/generate', keyGenerationLimiter);
 app.use('/api/v1/integrations/hubspot', keyGenerationLimiter);
@@ -136,6 +150,7 @@ app.use('/api/webhooks/checkout', webhookLimiter);
 app.use('/api/v1/auth/login', loginLimiter);
 app.use('/api/v1/auth/forgot', forgotLimiter);
 app.use('/api/v1/auth/verify/resend', resendLimiter);
+app.use('/api/v1/visitor/identify', visitorLimiter);
 
 // Authentication & Quota Middleware for API
 function authenticateApiKey(req, res, next) {
@@ -254,7 +269,7 @@ app.get('/api/v1/auth/verify', (req, res) => {
   if (result === 'expired') {
     return res.status(400).json({
       error: 'Expired Token',
-      message: 'The verification link has expired. Please sign up again to receive a new one.'
+      message: 'Your verification link has expired. Request a new one below.'
     });
   }
   return res.status(400).json({
@@ -368,15 +383,16 @@ app.get('/api/v1/auth/audit', (req, res) => {
 // ----------------------------------------------------
 // Resolve the `:id` path param to an integer org id, or respond 404 for
 // non-numeric values. The Worker matches org ids with `^\d+$` (404 otherwise);
-// Number('abc') would be NaN (surfacing as a misleading 403), so this keeps the
-// Express build parity.
+// Number('abc') would be NaN and Number('1e3')/Number('0x10')/Number('+5')/
+// Number('1.0') would all coerce to integers the Worker would 404, so this uses
+// the exact same strict `^\d+$` check on the raw param to keep parity.
 function orgIdFromParam(req, res) {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id)) {
+  const raw = req.params.id;
+  if (!/^\d+$/.test(raw)) {
     res.status(404).json({ error: 'Not Found', message: 'Organization not found.' });
     return null;
   }
-  return id;
+  return Number(raw);
 }
 
 // POST /api/v1/orgs creates an org owned by the session user; GET lists the
@@ -745,7 +761,12 @@ app.get('/api/v1/badge/:domain', async (req, res) => {
 
 // Reverse IP Visitor Identification Endpoint
 app.post('/api/v1/visitor/identify', async (req, res) => {
-  const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  // Never trust the client-supplied x-forwarded-for blindly: a spoofed value
+  // must not be enriched (an attacker could poison visitor_logs.company) nor
+  // stored raw. Fall back to the 0.0.0.0 sentinel, which enrichCompany rejects
+  // before any outbound call, returning { source: "none" }.
+  const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+  const ip = isPlausibleClientIp(rawIp) ? rawIp : '0.0.0.0';
   const { domain = 'anonymous-visitor.com', path = '/' } = req.body;
 
   // Best-effort, never fabricated: on any failure enrichCompany degrades to

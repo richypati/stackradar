@@ -264,5 +264,66 @@ describe("org API duplicate invite + path-id parity (C2)", () => {
     expect((await api("/api/v1/orgs/abc/keys", { headers: { cookie } })).status).toBe(404);
     expect((await post("/api/v1/orgs/abc/activate", {}, { cookie })).status).toBe(404);
     expect((await post("/api/v1/orgs/abc/members", { email: "x@y.io", role: "member" }, { cookie })).status).toBe(404);
+    // Number() would coerce these to integers, but the `^\d+$` route regex must
+    // 404 them exactly like the Worker — the Express build uses the same match.
+    for (const bad of ["1e3", "0x10", "+5", "1.0"]) {
+      expect((await api(`/api/v1/orgs/${bad}/members`, { headers: { cookie } })).status, `${bad} must 404`).toBe(404);
+      expect((await api(`/api/v1/orgs/${bad}/keys`, { headers: { cookie } })).status).toBe(404);
+      expect((await post(`/api/v1/orgs/${bad}/activate`, {}, { cookie })).status).toBe(404);
+      expect((await post(`/api/v1/orgs/${bad}/members`, { email: "x@y.io", role: "member" }, { cookie })).status).toBe(404);
+    }
+  });
+});
+
+describe("verify parity (expired copy + fire-and-forget resend)", () => {
+  it("verify with an expired token returns the resend-copy message", async () => {
+    const email = `expired-${Date.now()}@test.io`;
+    await signupCookie(email, "Expired");
+    const user = await getUserByEmail(env, email);
+    const expiredToken = "f".repeat(64);
+    await env.DB.prepare("INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)")
+      .bind(user!.id, await sha256Hex(expiredToken), new Date(Date.now() - 60000).toISOString())
+      .run();
+    const res = await SELF.fetch(`${BASE}/api/v1/auth/verify?token=${expiredToken}`);
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as { error: string; message: string };
+    expect(json.error).toBe("Expired Token");
+    expect(json.message).toBe("Your verification link has expired. Request a new one below.");
+  });
+
+  it("resend returns 200 immediately and defers the mailer via waitUntil (parity)", async () => {
+    const email = `resend-ff-${Date.now()}@test.io`;
+    await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "FF" });
+
+    // A slow (never-resolving) mailer must not delay the resend response: the
+    // Worker must fire-and-forget via waitUntil, matching the Express build.
+    const slowMail = new Promise<never>(() => {});
+    const mailer = await import("../src/lib/mailer");
+    const spy = vi.spyOn(mailer, "sendVerificationEmail").mockReturnValue(slowMail);
+
+    const waited: Array<Promise<unknown>> = [];
+    const ctx: ExecutionContext = { waitUntil: (p: Promise<unknown>) => { waited.push(p); } } as unknown as ExecutionContext;
+    const envApi = { ...env, STRIPE_SECRET_KEY: "test" } as unknown as PaymentEnv;
+
+    try {
+      const res = await Promise.race([
+        handleApi(
+          new Request(`${BASE}/api/v1/auth/verify/resend`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email }),
+          }),
+          envApi,
+          ctx,
+        ),
+        new Promise<Response>((_resolve, reject) =>
+          setTimeout(() => reject(new Error("resend response was blocked on the slow mailer")), 2000),
+        ),
+      ]);
+      expect(res.status).toBe(200);
+      expect(waited.length).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -261,6 +261,8 @@ async function testSystem() {
     assert.ok(verifyHtml.includes('/api/v1/auth/verify/resend'), 'verify.html should POST to the resend endpoint');
     assert.ok(verifyHtml.includes('Request a new verification link'), 'verify.html should offer to request a fresh verification link');
     assert.ok(verifyHtml.includes('resend-email'), 'verify.html should include a resend email input');
+    assert.ok(verifyHtml.includes('r.ok'), 'verify.html resend must only show success on a 2xx response');
+    assert.ok(verifyHtml.includes('var(--danger)'), 'verify.html should surface rate-limit / error copy in red');
     assert.ok(!verifyHtml.includes('innerHTML ='), 'verify.html must not use innerHTML (XSS hygiene)');
     assert.ok(!verifyHtml.includes('Create a new account with the same email'), 'verify.html must drop the lockout copy that misleads users into a 409 signup');
 
@@ -574,6 +576,24 @@ async function testVisitors() {
     assert.ok(!feed.data.some(v => v.domain === 'old-120d.test'), 'row older than the 90-day cap should be purged');
     assert.ok(feed.data.some(v => v.domain === 'fresh-365.test'), 'row within the 90-day window should be kept');
   });
+
+  await test('identify: 31 rapid calls return at least one 429 (crawl + enrichment throttle)', async () => {
+    // Serve the analysis from the deterministic cache so the loop only proves
+    // the 30/min visitorLimiter (no live crawls / no network).
+    seedCachedAnalysis('rl-visitor-ratelimit.example.com', new Date().toISOString());
+    let saw429 = false;
+    for (let i = 0; i < 31; i++) {
+      const res = await jpost('/api/v1/visitor/identify', { domain: 'rl-visitor-ratelimit.example.com' });
+      if (res.status === 429) {
+        saw429 = true;
+        const json = await res.json();
+        assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+        break;
+      }
+      assert.strictEqual(res.status, 200, `identify #${i} should be allowed within the 30/min limit`);
+    }
+    assert.ok(saw429, 'expected at least one 429 after exceeding the visitor identify limit');
+  });
 }
 
 // ------------------------------------------------------------------
@@ -654,6 +674,36 @@ async function testEnrichmentModule() {
         '198.51.100.42'));
     assert.deepStrictEqual(result, { source: 'none' });
   });
+
+  await test('provider mode never calls the provider for a spoofed / sentinel IP', async () => {
+    const providerCfg = {
+      ENRICHMENT_MODE: 'provider',
+      ENRICHMENT_PROVIDER_URL: 'http://127.0.0.1:9/enrich',
+      ENRICHMENT_PROVIDER_TOKEN: 'test-token'
+    };
+    let calls = 0;
+    const result = await withStubbedFetch(async () => { calls++; return new Response('{}', { status: 200 }); },
+      async () => {
+        for (const badIp of ['not-an-ip', '1.2.3', '0.0.0.0', '999.1.1.1']) {
+          const r = await enrichment.enrichCompany(providerCfg, badIp);
+          assert.deepStrictEqual(r, { source: 'none' }, `${badIp} must degrade to source none`);
+        }
+      });
+    assert.strictEqual(calls, 0, 'no provider call may be attempted for a spoofed/invalid IP');
+  });
+
+  await test('provider mode still enriches a valid private IP', async () => {
+    const calls = [];
+    const result = await withStubbedFetch(async (url, init) => {
+      calls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ company: 'Private Co' }), { status: 200 });
+    }, () => enrichment.enrichCompany(
+      { ENRICHMENT_MODE: 'provider', ENRICHMENT_PROVIDER_URL: 'http://127.0.0.1:9/enrich', ENRICHMENT_PROVIDER_TOKEN: 'test-token' },
+      '10.20.30.40'));
+    assert.strictEqual(result.source, 'provider');
+    assert.strictEqual(result.company, 'Private Co');
+    assert.deepStrictEqual(calls, [{ ip: '10.20.30.40' }]);
+  });
 }
 
 // ------------------------------------------------------------------
@@ -680,6 +730,23 @@ async function testVisitorEnrichment() {
       ENRICHMENT_MODE: 'provider',
       ENRICHMENT_PROVIDER_URL: base,
       ENRICHMENT_PROVIDER_TOKEN: 'test-token'
+    });
+
+    await test('identify with a spoofed / malformed IP never calls the enrichment provider', async () => {
+      // Serve the analysis from the deterministic cache so the only possible
+      // outbound call would be the enrichment provider — which must never fire
+      // for a spoofed x-forwarded-for value.
+      seedCachedAnalysis('spoofed-ip.example.com', new Date().toISOString());
+      for (const badIp of ['not-an-ip', '1.2.3']) {
+        const before = captured.length;
+        const identify = await jpost('/api/v1/visitor/identify', { domain: 'spoofed-ip.example.com', path: '/x' }, { 'x-forwarded-for': badIp });
+        assert.strictEqual(identify.status, 200);
+        const idJson = await identify.json();
+        assert.strictEqual(idJson.success, true);
+        assert.strictEqual(idJson.company_source, 'none', `${badIp} must degrade to source none`);
+        assert.strictEqual(idJson.company, null, `${badIp} must not yield a fabricated company`);
+        assert.strictEqual(captured.length, before, `no provider call may be attempted for spoofed IP ${badIp}`);
+      }
     });
 
     await test('identify stores + returns company; the feed includes it', async () => {
@@ -710,6 +777,19 @@ async function testVisitorEnrichment() {
       assert.strictEqual(call.method, 'POST');
       assert.strictEqual(call.headers.authorization, 'Bearer test-token');
       assert.deepStrictEqual(call.body, { ip });
+    });
+
+    await test('identify with a valid private IP still enriches per mode', async () => {
+      seedCachedAnalysis('private-ip.example.com', new Date().toISOString());
+      const privateIp = '10.20.30.40';
+      const identify = await jpost('/api/v1/visitor/identify', { domain: 'private-ip.example.com', path: '/x' }, { 'x-forwarded-for': privateIp });
+      assert.strictEqual(identify.status, 200);
+      const idJson = await identify.json();
+      assert.strictEqual(idJson.company, 'Enriched Corp');
+      assert.strictEqual(idJson.company_source, 'provider');
+
+      const call = captured[captured.length - 1];
+      assert.deepStrictEqual(call.body, { ip: privateIp });
     });
   } finally {
     fakeProvider.close();
@@ -832,6 +912,7 @@ async function testAuth() {
     assert.strictEqual(res.status, 400);
     const json = await res.json();
     assert.strictEqual(json.error, 'Expired Token');
+    assert.strictEqual(json.message, 'Your verification link has expired. Request a new one below.', 'expired-token copy should point at the resend form');
   });
 
   await test('GET /api/v1/auth/me returns the user with a valid session cookie', async () => {
@@ -2233,6 +2314,14 @@ async function testOrgs() {
     assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/abc/keys`, { headers: { cookie } })).status, 404);
     assert.strictEqual((await jpost(`/api/v1/orgs/abc/activate`, {}, { cookie })).status, 404);
     assert.strictEqual((await jpost(`/api/v1/orgs/abc/members`, { email: 'x@y.io', role: 'member' }, { cookie })).status, 404);
+    // Number() would coerce these to integers, but the Worker's `^\d+$` match
+    // 404s them — Express must match exactly.
+    for (const bad of ['1e3', '0x10', '+5', '1.0']) {
+      assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/${bad}/members`, { headers: { cookie } })).status, 404, `${bad} must 404 like the Worker`);
+      assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/${bad}/keys`, { headers: { cookie } })).status, 404);
+      assert.strictEqual((await jpost(`/api/v1/orgs/${bad}/activate`, {}, { cookie })).status, 404);
+      assert.strictEqual((await jpost(`/api/v1/orgs/${bad}/members`, { email: 'x@y.io', role: 'member' }, { cookie })).status, 404);
+    }
   });
 
   await test('all org endpoints require a session (401)', async () => {

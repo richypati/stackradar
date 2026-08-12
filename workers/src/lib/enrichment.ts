@@ -87,6 +87,21 @@ function isIpLiteral(host: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || /^[0-9a-f:]+$/i.test(host);
 }
 
+/**
+ * A client IP is only worth enriching when it plausibly denotes a real address:
+ * a dotted-quad IPv4 whose octets are all <= 255, or an IPv6 literal (contains
+ * a colon). Anything else is attacker-controlled junk from a spoofed
+ * `x-forwarded-for` — enriching it would burn an outbound call and could let a
+ * caller poison visitor_logs.company.
+ */
+export function isPlausibleClientIp(ip: unknown): ip is string {
+  if (typeof ip !== "string" || ip.length === 0 || ip.length > 45) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    return ip.split(".").every((octet) => Number(octet) <= 255);
+  }
+  return ip.includes(":");
+}
+
 function isValidHostname(host: string): boolean {
   if (host.length > 253) return false;
   const labels = host.split(".");
@@ -144,6 +159,12 @@ async function ptrLookup(ip: string): Promise<string | null> {
 }
 
 export async function enrichCompany(cfg: EnrichmentConfig, ip: string): Promise<EnrichmentResult> {
+  // Never enrich a spoofed / non-routable value: routes pass the "0.0.0.0"
+  // sentinel for invalid client IPs, and the unspecified address is rejected
+  // here too. Rejecting before any branch guarantees zero outbound calls for
+  // junk input (an attacker cannot burn PTR/provider lookups).
+  if (!isPlausibleClientIp(ip) || ip === "0.0.0.0") return { source: "none" };
+
   const mode = String(cfg.ENRICHMENT_MODE || "none").trim().toLowerCase();
 
   if (mode === "provider") {
