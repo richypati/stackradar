@@ -330,7 +330,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (ip) {
       deleted = await deleteVisitorRows(env, ip);
     } else {
-      const retentionDays = parseInt(env.PRIVACY_RETENTION_DAYS || "90", 10) || 90;
+      const raw = Number(env.PRIVACY_RETENTION_DAYS);
+      const retentionDays = Number.isFinite(raw) ? Math.max(0, Math.min(90, raw)) : 90;
       deleted = await purgeOldVisitors(env, retentionDays);
     }
     return jsonResponse(200, { success: true, deleted });

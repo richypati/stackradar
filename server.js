@@ -246,7 +246,8 @@ app.delete('/api/v1/privacy/visitors', (req, res) => {
   if (ip) {
     deleted = deleteVisitorRows(ip).changes;
   } else {
-    const retentionDays = parseInt(process.env.PRIVACY_RETENTION_DAYS || '90', 10) || 90;
+    const raw = Number(process.env.PRIVACY_RETENTION_DAYS);
+    const retentionDays = Number.isFinite(raw) ? Math.max(0, Math.min(90, raw)) : 90;
     deleted = purgeOldVisitors(retentionDays).changes;
   }
   res.json({ success: true, deleted });

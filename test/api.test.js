@@ -363,6 +363,29 @@ async function testVisitors() {
     assert.strictEqual(delJson.success, true);
     assert.ok(Number.isInteger(delJson.deleted), 'response should report the number of purged rows');
   });
+
+  await test('PRIVACY_RETENTION_DAYS > 90 is clamped to a 90-day window', async () => {
+    // Seed a row exactly 120 days old (older than the 90-day cap) directly in the shared DB.
+    const conn = new Database(TEST_DB);
+    const old = new Date(Date.now() - 120 * 86400000).toISOString();
+    conn.prepare('INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run('203.0.113.200', 'old-120d.test', '/', '$0 / mo', old);
+    conn.close();
+
+    // And record a fresh visitor that must survive the purge.
+    const identify = await jpost('/api/v1/visitor/identify', { domain: 'fresh-365.test', path: '/pricing' }, { 'x-forwarded-for': '203.0.113.201' });
+    assert.strictEqual(identify.status, 200);
+
+    const del = await fetch(`${BASE_URL}/api/v1/privacy/visitors`, { method: 'DELETE' });
+    assert.strictEqual(del.status, 200);
+    const delJson = await del.json();
+    assert.strictEqual(delJson.success, true);
+    assert.ok(delJson.deleted >= 1, `should have purged the 120-day-old row (got ${delJson.deleted})`);
+
+    const feed = await (await fetch(`${BASE_URL}/api/v1/visitor/feed`)).json();
+    assert.ok(!feed.data.some(v => v.domain === 'old-120d.test'), 'row older than the 90-day cap should be purged');
+    assert.ok(feed.data.some(v => v.domain === 'fresh-365.test'), 'row within the 90-day window should be kept');
+  });
 }
 
 // ------------------------------------------------------------------
@@ -575,6 +598,9 @@ async function main() {
   log('=======================================================');
   const start = Date.now();
 
+  // Run the whole suite with a retention override > 90 to prove the purge
+  // window is clamped to 90 days (never longer, per the privacy policy).
+  process.env.PRIVACY_RETENTION_DAYS = '365';
   await startServer();
   try {
     await testSystem();

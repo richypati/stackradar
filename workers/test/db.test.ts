@@ -1,6 +1,23 @@
 import { env } from "cloudflare:test";
 import { describe, it, test, expect } from "vitest";
 import { createApiKey, getApiKey, cacheDomain, getCachedDomain, getRecentVisitors, logVisitor, purgeOldVisitors } from "../src/lib/db";
+import { handleApi } from "../src/routes";
+import type { PaymentEnv } from "../src/lib/payments";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function privacyEnv(overrideDays: string): PaymentEnv {
+  return { ...env, PRIVACY_RETENTION_DAYS: overrideDays, STRIPE_SECRET_KEY: "test" } as unknown as PaymentEnv;
+}
+
+function fakeCtx(): ExecutionContext {
+  return { waitUntil: () => {} } as unknown as ExecutionContext;
+}
+
+async function privacyDelete(overrideDays: string) {
+  const req = new Request("https://example.com/api/v1/privacy/visitors", { method: "DELETE" });
+  return handleApi(req, privacyEnv(overrideDays), fakeCtx());
+}
 
 describe("db", () => {
   it("creates and retrieves an API key", async () => {
@@ -40,7 +57,50 @@ describe("db", () => {
 
   test("purge removes visitors older than retention window", async () => {
     await logVisitor(env, "203.0.113.9", "a.com", "/", "$0 / mo");
+    await sleep(2); // ensure created_at strictly precedes the cutoff (ms granularity)
     const purged = await purgeOldVisitors(env, 0); // 0 days -> everything expired
     expect(purged).toBeGreaterThanOrEqual(1);
+  });
+
+  test("DELETE privacy caps PRIVACY_RETENTION_DAYS at 90 days", async () => {
+    const old = new Date(Date.now() - 120 * 86400_000).toISOString();
+    await env.DB.prepare(
+      "INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend, created_at) VALUES (?, ?, ?, ?, ?)"
+    ).bind("203.0.113.120", "old-120d.example.com", "/", "$0 / mo", old).run();
+
+    const res = await privacyDelete("365");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { success: boolean; deleted: number };
+    expect(body.success).toBe(true);
+    expect(body.deleted).toBeGreaterThanOrEqual(1);
+
+    const visitors = await getRecentVisitors(env, 50);
+    expect(visitors.some((v) => v.domain === "old-120d.example.com")).toBe(false);
+  });
+
+  test("DELETE privacy with PRIVACY_RETENTION_DAYS=0 purges recent rows", async () => {
+    await logVisitor(env, "203.0.113.121", "recent.example.com", "/", "$0 / mo");
+    await sleep(2); // ensure created_at strictly precedes the cutoff (ms granularity)
+    const res = await privacyDelete("0");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { success: boolean; deleted: number };
+    expect(body.success).toBe(true);
+    expect(body.deleted).toBeGreaterThanOrEqual(1);
+
+    const visitors = await getRecentVisitors(env, 50);
+    expect(visitors.some((v) => v.domain === "recent.example.com")).toBe(false);
+  });
+
+  test("DELETE privacy clamps negative PRIVACY_RETENTION_DAYS to 0", async () => {
+    await logVisitor(env, "203.0.113.122", "negative.example.com", "/", "$0 / mo");
+    await sleep(2); // ensure created_at strictly precedes the cutoff (ms granularity)
+    const res = await privacyDelete("-30");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { success: boolean; deleted: number };
+    expect(body.success).toBe(true);
+    expect(body.deleted).toBeGreaterThanOrEqual(1);
+
+    const visitors = await getRecentVisitors(env, 50);
+    expect(visitors.some((v) => v.domain === "negative.example.com")).toBe(false);
   });
 });
