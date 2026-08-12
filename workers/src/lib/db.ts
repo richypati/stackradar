@@ -23,6 +23,7 @@ export interface ApiKeyRecord {
   quota?: number;
   resetAt?: string;
   user_id?: number | null;
+  org_id?: number | null;
 }
 
 export interface CachedDomain {
@@ -250,6 +251,122 @@ export async function getUserBySessionTokenHash(env: Env, tokenHash: string): Pr
   return row;
 }
 
+// ---- Organizations & memberships (Task C1) ----
+
+export interface OrgRecord {
+  id: number;
+  name: string;
+  owner_user_id: number;
+  role?: string;
+  created_at?: string;
+}
+
+export interface OrgMemberRow {
+  user_id: number;
+  email: string;
+  name: string | null;
+  role: string;
+}
+
+export interface UserOrgRow {
+  org_id: number;
+  name: string;
+  role: string;
+}
+
+export interface OrgKeyRow {
+  id: number;
+  key: string;
+  tier: string;
+  quota: number;
+  current_usage: number;
+  created_at: string;
+}
+
+export const ORG_ROLES = ["owner", "admin", "member"] as const;
+export type OrgRole = (typeof ORG_ROLES)[number];
+
+function assertOrgRole(role: string): asserts role is OrgRole {
+  if (!(ORG_ROLES as readonly string[]).includes(role)) {
+    throw new Error(`Invalid role: ${role}. Must be one of ${ORG_ROLES.join(", ")}.`);
+  }
+}
+
+/**
+ * Create an org owned by `ownerUserId` and seed the owner membership row in the
+ * same call. The returned record carries `role: "owner"` for the creator.
+ */
+export async function createOrg(env: Env, ownerUserId: number, name: string): Promise<OrgRecord> {
+  const info = await env.DB.prepare("INSERT INTO organizations (name, owner_user_id) VALUES (?, ?)")
+    .bind(name, ownerUserId)
+    .run();
+  const id = Number(info.meta.last_row_id);
+  await env.DB.prepare("INSERT INTO memberships (user_id, org_id, role) VALUES (?, ?, 'owner')")
+    .bind(ownerUserId, id)
+    .run();
+  return { id, name, owner_user_id: ownerUserId, role: "owner" };
+}
+
+export async function addMember(env: Env, orgId: number, userId: number, role: string): Promise<void> {
+  assertOrgRole(role);
+  await env.DB.prepare("INSERT INTO memberships (user_id, org_id, role) VALUES (?, ?, ?)")
+    .bind(userId, orgId, role)
+    .run();
+}
+
+export async function getOrgMembers(env: Env, orgId: number): Promise<OrgMemberRow[]> {
+  const res = await env.DB.prepare(
+    `SELECT m.user_id, u.email, u.name, m.role
+     FROM memberships m JOIN users u ON u.id = m.user_id
+     WHERE m.org_id = ? ORDER BY m.created_at ASC, m.user_id ASC`
+  )
+    .bind(orgId)
+    .all();
+  return res.results as unknown as OrgMemberRow[];
+}
+
+export async function getUserOrgs(env: Env, userId: number): Promise<UserOrgRow[]> {
+  const res = await env.DB.prepare(
+    `SELECT m.org_id, o.name, m.role
+     FROM memberships m JOIN organizations o ON o.id = m.org_id
+     WHERE m.user_id = ? ORDER BY m.created_at ASC, m.org_id ASC`
+  )
+    .bind(userId)
+    .all();
+  return res.results as unknown as UserOrgRow[];
+}
+
+export async function getOrgRole(env: Env, orgId: number, userId: number): Promise<string | null> {
+  const row = (await env.DB.prepare("SELECT role FROM memberships WHERE org_id = ? AND user_id = ?")
+    .bind(orgId, userId)
+    .first()) as { role: string } | null;
+  return row ? row.role : null;
+}
+
+/** Set the active org for a session (used by org activate). */
+export async function setSessionOrg(env: Env, sessionTokenHash: string, orgId: number): Promise<void> {
+  await env.DB.prepare("UPDATE sessions SET org_id = ? WHERE token_hash = ?").bind(orgId, sessionTokenHash).run();
+}
+
+/** The session's active org id, or null when none is selected. */
+export async function getSessionOrgId(env: Env, tokenHash: string): Promise<number | null> {
+  const row = (await env.DB.prepare("SELECT org_id FROM sessions WHERE token_hash = ?")
+    .bind(tokenHash)
+    .first()) as { org_id: number | null } | null;
+  return row ? row.org_id : null;
+}
+
+/** The org's API keys, masked via `key_prefix` (raw keys are never returned). */
+export async function getOrgKeys(env: Env, orgId: number): Promise<OrgKeyRow[]> {
+  const res = await env.DB.prepare(
+    `SELECT id, COALESCE(key_prefix, substr(key, 1, 8) || '…') as key, tier, monthly_quota as quota, current_usage, created_at
+     FROM api_keys WHERE org_id = ? ORDER BY created_at DESC`
+  )
+    .bind(orgId)
+    .all();
+  return res.results as unknown as OrgKeyRow[];
+}
+
 export function getNextResetDate(): string {
   const d = new Date();
   d.setMonth(d.getMonth() + 1);
@@ -310,15 +427,16 @@ export async function incrementKeyUsage(env: Env, key: string): Promise<void> {
 }
 
 // Provision a new API key. The raw key is returned to the caller ONCE; only its
-// SHA-256 hash (+ a short display prefix) is persisted.
-export async function createApiKey(env: Env, email: string, tier: string = "free", userId?: number | null): Promise<ApiKeyRecord> {
+// SHA-256 hash (+ a short display prefix) is persisted. `orgId` (nullable)
+// attributes the key to an organization when one is active on the session.
+export async function createApiKey(env: Env, email: string, tier: string = "free", userId?: number | null, orgId?: number | null): Promise<ApiKeyRecord> {
   const quota = TIER_QUOTAS[tier] || TIER_QUOTAS.free;
   const key = generateKeyString();
   const resetAt = getNextResetDate();
   await env.DB.prepare(
-    `INSERT INTO api_keys (user_email, key, key_prefix, tier, monthly_quota, current_usage, reset_at, user_id)
-     VALUES (?, ?, ?, ?, ?, 0, ?, ?)`
-  ).bind(email, await hashApiKey(key), keyPrefix(key), tier, quota, resetAt, userId ?? null).run();
+    `INSERT INTO api_keys (user_email, key, key_prefix, tier, monthly_quota, current_usage, reset_at, user_id, org_id)
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`
+  ).bind(email, await hashApiKey(key), keyPrefix(key), tier, quota, resetAt, userId ?? null, orgId ?? null).run();
   return {
     user_email: email,
     email,
@@ -330,6 +448,7 @@ export async function createApiKey(env: Env, email: string, tier: string = "free
     reset_at: resetAt,
     resetAt,
     user_id: userId ?? null,
+    org_id: orgId ?? null,
   };
 }
 

@@ -16,6 +16,14 @@ import {
   deleteSession,
   hashApiKey,
   keyPrefix,
+  createOrg,
+  addMember,
+  getOrgMembers,
+  getUserOrgs,
+  getOrgRole,
+  setSessionOrg,
+  getSessionOrgId,
+  getOrgKeys,
   type Env,
 } from "../src/lib/db";
 import { runScheduledExport, dispatchStackChangedWebhook } from "../src/lib/maintenance";
@@ -1022,5 +1030,112 @@ describe("auth route hardening", () => {
       }
     }
     expect(saw429).toBe(true);
+  });
+});
+
+describe("organizations & memberships (C1)", () => {
+  it("createOrg makes the owner an 'owner' member", async () => {
+    const owner = await createUser(env, `org-owner-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "Org Owner");
+    const org = await createOrg(env, owner.id, "Acme Corp");
+    expect(org.id).toBeGreaterThan(0);
+    expect(org.name).toBe("Acme Corp");
+    expect(org.owner_user_id).toBe(owner.id);
+    expect(org.role).toBe("owner");
+
+    const members = await getOrgMembers(env, org.id);
+    expect(members.length).toBe(1);
+    expect(members[0].user_id).toBe(owner.id);
+    expect(members[0].email).toBe(owner.email);
+    expect(members[0].role).toBe("owner");
+  });
+
+  it("addMember/getOrgMembers round-trip and getOrgRole returns the role", async () => {
+    const owner = await createUser(env, `org-rt-owner-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "RT Owner");
+    const member = await createUser(env, `org-rt-member-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "RT Member");
+    const org = await createOrg(env, owner.id, "Round Trip Inc");
+    await addMember(env, org.id, member.id, "member");
+
+    const members = await getOrgMembers(env, org.id);
+    expect(members.length).toBe(2);
+    const m = members.find((r) => r.user_id === member.id);
+    expect(m?.email).toBe(member.email);
+    expect(m?.name).toBe("RT Member");
+    expect(m?.role).toBe("member");
+
+    expect(await getOrgRole(env, org.id, member.id)).toBe("member");
+    expect(await getOrgRole(env, org.id, owner.id)).toBe("owner");
+    expect(await getOrgRole(env, org.id, 999_999)).toBeNull();
+  });
+
+  it("addMember rejects an invalid role", async () => {
+    const owner = await createUser(env, `org-bad-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "Bad");
+    const org = await createOrg(env, owner.id, "Bad Org");
+    await expect(addMember(env, org.id, owner.id, "superadmin")).rejects.toThrow(/role/i);
+  });
+
+  it("getUserOrgs lists a user's orgs with roles", async () => {
+    const owner = await createUser(env, `org-uo-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "UO");
+    const alpha = await createOrg(env, owner.id, "Alpha");
+    const beta = await createOrg(env, owner.id, "Beta");
+
+    const orgs = await getUserOrgs(env, owner.id);
+    expect(orgs.length).toBeGreaterThanOrEqual(2);
+    const a = orgs.find((o) => o.org_id === alpha.id);
+    expect(a?.name).toBe("Alpha");
+    expect(a?.role).toBe("owner");
+    const b = orgs.find((o) => o.org_id === beta.id);
+    expect(b?.name).toBe("Beta");
+    expect(b?.role).toBe("owner");
+  });
+
+  it("api_keys.org_id and sessions.org_id columns exist", async () => {
+    const keyCols = (await env.DB.prepare("PRAGMA table_info(api_keys)").all()).results as Array<{ name: string }>;
+    expect(keyCols.map((c) => c.name)).toContain("org_id");
+    const sessionCols = (await env.DB.prepare("PRAGMA table_info(sessions)").all()).results as Array<{ name: string }>;
+    expect(sessionCols.map((c) => c.name)).toContain("org_id");
+  });
+
+  it("createApiKey with an orgId stores api_keys.org_id", async () => {
+    const owner = await createUser(env, `org-key-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "Key Owner");
+    const org = await createOrg(env, owner.id, "Keys R Us");
+    const key = await createApiKey(env, owner.email, "free", owner.id, org.id);
+    const row = (await env.DB.prepare("SELECT org_id FROM api_keys WHERE key = ?")
+      .bind(await hashApiKey(key.key))
+      .first()) as { org_id: number | null };
+    expect(row?.org_id).toBe(org.id);
+  });
+
+  it("createApiKey without an orgId stores NULL", async () => {
+    const owner = await createUser(env, `org-null-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "Null");
+    const key = await createApiKey(env, owner.email, "free", owner.id);
+    const row = (await env.DB.prepare("SELECT org_id FROM api_keys WHERE key = ?")
+      .bind(await hashApiKey(key.key))
+      .first()) as { org_id: number | null };
+    expect(row?.org_id).toBeNull();
+  });
+
+  it("getOrgKeys returns only the org's keys, masked via key_prefix", async () => {
+    const owner = await createUser(env, `org-gk-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "GK");
+    const org = await createOrg(env, owner.id, "Masked Keys");
+    const key = await createApiKey(env, owner.email, "free", owner.id, org.id);
+    await createApiKey(env, "other@test.io", "free");
+
+    const keys = await getOrgKeys(env, org.id);
+    expect(keys.length).toBe(1);
+    expect(keys[0].key).toBe(keyPrefix(key.key));
+    expect(keys[0].key).not.toBe(key.key);
+    expect(keys[0].id).toBeGreaterThan(0);
+  });
+
+  it("setSessionOrg/getSessionOrgId round-trip", async () => {
+    const owner = await createUser(env, `org-sess-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "SS");
+    const org = await createOrg(env, owner.id, "Session Org");
+    const tokenHash = await sha256Hex("c1-session-token");
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    await createSession(env, tokenHash, owner.id, expiresAt);
+
+    expect(await getSessionOrgId(env, tokenHash)).toBeNull();
+    await setSessionOrg(env, tokenHash, org.id);
+    expect(await getSessionOrgId(env, tokenHash)).toBe(org.id);
   });
 });

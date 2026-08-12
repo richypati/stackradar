@@ -1,0 +1,18 @@
+CREATE TABLE IF NOT EXISTS organizations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  owner_user_id INTEGER NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS memberships (
+  user_id INTEGER NOT NULL,
+  org_id INTEGER NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('owner', 'admin', 'member')),
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, org_id)
+);
+
+ALTER TABLE api_keys ADD COLUMN org_id INTEGER;
+
+ALTER TABLE sessions ADD COLUMN org_id INTEGER;

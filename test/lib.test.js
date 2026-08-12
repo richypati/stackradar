@@ -174,6 +174,110 @@ async function testDb() {
 }
 
 // ------------------------------------------------------------------
+// lib/db.js — organizations & memberships (C1)
+// ------------------------------------------------------------------
+async function testOrgs() {
+  console.log('\n▶ lib/db.js: organizations & memberships (C1)');
+
+  await test('createOrg makes the owner an owner member', () => {
+    const owner = db.createUser(`org_owner_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'Owner');
+    const org = db.createOrg(owner.id, 'Acme Corp');
+    assert.ok(org.id > 0, 'org id should be positive');
+    assert.strictEqual(org.name, 'Acme Corp');
+    assert.strictEqual(org.owner_user_id, owner.id);
+    assert.strictEqual(org.role, 'owner');
+
+    const members = db.getOrgMembers(org.id);
+    assert.strictEqual(members.length, 1);
+    assert.strictEqual(members[0].user_id, owner.id);
+    assert.strictEqual(members[0].email, owner.email);
+    assert.strictEqual(members[0].role, 'owner');
+  });
+
+  await test('addMember/getOrgMembers round-trip and getOrgRole returns the role', () => {
+    const owner = db.createUser(`org_rt_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'RT Owner');
+    const member = db.createUser(`org_rt_m_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'RT Member');
+    const org = db.createOrg(owner.id, 'Round Trip Inc');
+    db.addMember(org.id, member.id, 'member');
+
+    const members = db.getOrgMembers(org.id);
+    assert.strictEqual(members.length, 2);
+    const m = members.find((r) => r.user_id === member.id);
+    assert.strictEqual(m.email, member.email);
+    assert.strictEqual(m.name, 'RT Member');
+    assert.strictEqual(m.role, 'member');
+
+    assert.strictEqual(db.getOrgRole(org.id, member.id), 'member');
+    assert.strictEqual(db.getOrgRole(org.id, owner.id), 'owner');
+    assert.strictEqual(db.getOrgRole(org.id, 999999), null);
+  });
+
+  await test('addMember rejects an invalid role', () => {
+    const owner = db.createUser(`org_bad_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'Bad');
+    const org = db.createOrg(owner.id, 'Bad Org');
+    assert.throws(() => db.addMember(org.id, owner.id, 'superadmin'), /role/i);
+  });
+
+  await test('getUserOrgs lists a user orgs with roles', () => {
+    const owner = db.createUser(`org_uo_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'UO');
+    const alpha = db.createOrg(owner.id, 'Alpha');
+    const beta = db.createOrg(owner.id, 'Beta');
+    const orgs = db.getUserOrgs(owner.id);
+    assert.ok(orgs.length >= 2, 'owner should be in both orgs');
+    const a = orgs.find((o) => o.org_id === alpha.id);
+    assert.strictEqual(a.name, 'Alpha');
+    assert.strictEqual(a.role, 'owner');
+    const b = orgs.find((o) => o.org_id === beta.id);
+    assert.strictEqual(b.name, 'Beta');
+    assert.strictEqual(b.role, 'owner');
+  });
+
+  await test('api_keys.org_id and sessions.org_id columns exist', () => {
+    const keyCols = db.db.prepare('PRAGMA table_info(api_keys)').all().map((c) => c.name);
+    assert.ok(keyCols.includes('org_id'), 'api_keys should have org_id');
+    const sessionCols = db.db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
+    assert.ok(sessionCols.includes('org_id'), 'sessions should have org_id');
+  });
+
+  await test('createApiKey with an orgId stores api_keys.org_id', () => {
+    const owner = db.createUser(`org_key_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'Key');
+    const org = db.createOrg(owner.id, 'Keys R Us');
+    const key = db.createApiKey(owner.email, 'free', owner.id, org.id);
+    const row = db.db.prepare('SELECT org_id FROM api_keys WHERE key = ?').get(db.hashApiKey(key.key));
+    assert.strictEqual(row.org_id, org.id);
+  });
+
+  await test('createApiKey without an orgId stores NULL', () => {
+    const owner = db.createUser(`org_nk_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'NK');
+    const key = db.createApiKey(owner.email, 'free', owner.id);
+    const row = db.db.prepare('SELECT org_id FROM api_keys WHERE key = ?').get(db.hashApiKey(key.key));
+    assert.strictEqual(row.org_id, null);
+  });
+
+  await test('getOrgKeys returns only the org keys masked via key_prefix', () => {
+    const owner = db.createUser(`org_gk_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'GK');
+    const org = db.createOrg(owner.id, 'Masked Keys');
+    const key = db.createApiKey(owner.email, 'free', owner.id, org.id);
+    db.createApiKey('other@test.io', 'free');
+    const keys = db.getOrgKeys(org.id);
+    assert.strictEqual(keys.length, 1, 'only the org key should be listed');
+    assert.strictEqual(keys[0].key, db.keyPrefix(key.key), 'key should be masked via key_prefix');
+    assert.notStrictEqual(keys[0].key, key.key, 'raw key must not be returned');
+  });
+
+  await test('setSessionOrg/getSessionOrgId round-trip', () => {
+    const owner = db.createUser(`org_ss_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'SS');
+    const org = db.createOrg(owner.id, 'Session Org');
+    const tokenHash = auth.sha256Hex('c1-session-token');
+    const expiresAt = new Date(Date.now() + 86400000).toISOString();
+    db.createSession(tokenHash, owner.id, expiresAt);
+    assert.strictEqual(db.getSessionOrgId(tokenHash), null);
+    db.setSessionOrg(tokenHash, org.id);
+    assert.strictEqual(db.getSessionOrgId(tokenHash), org.id);
+  });
+}
+
+// ------------------------------------------------------------------
 // lib/seo.js — SEO / SSR generators
 // ------------------------------------------------------------------
 async function testSeo() {
@@ -827,6 +931,7 @@ async function main() {
   const start = Date.now();
 
   await testDb();
+  await testOrgs();
   await testSeo();
   await testPayments();
   await testSignatures();
