@@ -1162,6 +1162,564 @@ export const SIGNATURES: TechSignature[] = [
     headers: {},
     source: 'vendor docs',
     evidence: ['cdn.rollbar.com/rollbarjs.min.js', 'rollbar.com']
+  },
+  {
+    name: 'PagerDuty',
+    category: 'Observability',
+    icon: 'pagerduty',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/pagerduty\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['subdomain.pagerduty.com', 'pagerduty.com/incidents/']
+  },
+  {
+    name: 'StatusPage.io',
+    category: 'Observability',
+    icon: 'statuspage',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/statuspage\.io/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.statuspage.io', 'statuspage.io']
+  },
+  {
+    name: 'Honeycomb',
+    category: 'Observability',
+    icon: 'honeycomb',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/honeycomb\.io/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['honeycomb.io', 'ui.honeycomb.io']
+  },
+  {
+    name: 'UptimeRobot',
+    category: 'Observability',
+    icon: 'uptimerobot',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/uptimerobot\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['uptimerobot.com']
+  },
+  {
+    name: 'Better Stack',
+    category: 'Observability',
+    icon: 'betterstack',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/betterstack\.com/, /betteruptime\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['betteruptime.com', 'status.betteruptime.com', 'betterstack.com']
+  },
+  {
+    name: 'Checkly',
+    category: 'Observability',
+    icon: 'checkly',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/checklyhq\.com/, /checkly\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['checklyhq.com', 'checkly.com']
+  },
+
+  // Cloud Providers
+  {
+    name: 'AWS Elastic Load Balancer',
+    category: 'Cloud Provider',
+    icon: 'aws',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /awselb\/?[0-9.]*/i },
+    source: 'public response headers',
+    evidence: ['server: awselb/2.0']
+  },
+  {
+    name: 'Google Cloud Load Balancer',
+    category: 'Cloud Provider',
+    icon: 'gcp',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /gfe\/?[0-9.]*/i, 'via': /1\.1 google/i },
+    source: 'public response headers',
+    evidence: ['server: GFE/2.0', 'via: 1.1 google']
+  },
+  {
+    name: 'Microsoft Azure',
+    category: 'Cloud Provider',
+    icon: 'azure',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/azurewebsites\.net/],
+    headers: { 'x-ms-request-id': /.*/ },
+    source: 'public response headers + vendor docs',
+    evidence: ['app.azurewebsites.net', 'x-ms-request-id: abc123']
+  },
+  {
+    name: 'Alibaba Cloud',
+    category: 'Cloud Provider',
+    icon: 'alibaba',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /Tengine\/?[0-9.]*/i, 'x-swift-save-time': /.*/ },
+    source: 'public response headers',
+    evidence: ['server: Tengine', 'x-swift-save-time: 0.001']
+  },
+  {
+    name: 'Oracle Cloud',
+    category: 'Cloud Provider',
+    icon: 'oracle',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /Oracle/i },
+    source: 'public response headers',
+    evidence: ['server: Oracle-Weblogic', 'server: OCI']
+  },
+  {
+    name: 'DigitalOcean',
+    category: 'Cloud Provider',
+    icon: 'digitalocean',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/digitaloceanspaces\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['xyz.fra1.digitaloceanspaces.com']
+  },
+  {
+    name: 'Linode',
+    category: 'Cloud Provider',
+    icon: 'linode',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/linodeobjects\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['bucket.us-east-1.linodeobjects.com']
+  },
+  {
+    name: 'Vultr',
+    category: 'Cloud Provider',
+    icon: 'vultr',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/vultr\.com/, /objects\.vultr\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['objects.vultr.com', 'vultr.com']
+  },
+  {
+    name: 'Hetzner',
+    category: 'Cloud Provider',
+    icon: 'hetzner',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/hetzner\.cloud/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['hetzner.cloud']
+  },
+  {
+    name: 'OVH',
+    category: 'Cloud Provider',
+    icon: 'ovh',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/ovhcloud\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['ovhcloud.com']
+  },
+  {
+    name: 'Heroku',
+    category: 'Cloud Provider',
+    icon: 'heroku',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/herokuapp\.com/],
+    headers: { 'server': /Cowboy/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['app.herokuapp.com', 'server: Cowboy', 'via: 1.1 vegur']
+  },
+  {
+    name: 'Fly.io',
+    category: 'Cloud Provider',
+    icon: 'flyio',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'fly-request-id': /.*/, 'server': /fly\.io/i },
+    source: 'public response headers',
+    evidence: ['fly-request-id: 01HZ...', 'server: Fly.io']
+  },
+
+  // Payment Providers
+  {
+    name: 'Square',
+    category: 'Payment Provider',
+    icon: 'square',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/squareup\.com/, /js\.square\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['js.squareup.com/v2/paymentform', 'squareup.com']
+  },
+  {
+    name: 'Braintree',
+    category: 'Payment Provider',
+    icon: 'braintree',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/braintreegateway\.com/, /braintree\.js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['js.braintreegateway.com/web/3.x/js/client.min.js', 'braintree']
+  },
+  {
+    name: 'Paddle',
+    category: 'Payment Provider',
+    icon: 'paddle',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/paddle\.com/, /cdn\.paddle\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.paddle.com/paddle/paddle.js', 'Paddle.Checkout']
+  },
+  {
+    name: 'Recurly',
+    category: 'Payment Provider',
+    icon: 'recurly',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/recurly\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['js.recurly.com/v4/recurly.js', 'recurly.com']
+  },
+  {
+    name: 'Chargebee',
+    category: 'Payment Provider',
+    icon: 'chargebee',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/chargebee\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['js.chargebee.com', 'chargebee.com']
+  },
+  {
+    name: 'Klarna',
+    category: 'Payment Provider',
+    icon: 'klarna',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/klarna\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['js.klarna.com/web-sdk/v1/klarna.js', 'klarna.com']
+  },
+  {
+    name: 'Razorpay',
+    category: 'Payment Provider',
+    icon: 'razorpay',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/razorpay\.com/, /checkout\.razorpay\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['checkout.razorpay.com/v1/checkout.js', 'razorpay.com']
+  },
+  {
+    name: 'MercadoPago',
+    category: 'Payment Provider',
+    icon: 'mercadopago',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/mercadopago\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['sdk.mercadopago.com/js/v2', 'mercadopago.com']
+  },
+  {
+    name: 'Mollie',
+    category: 'Payment Provider',
+    icon: 'mollie',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/mollie\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['js.mollie.com', 'mollie.com']
+  },
+  {
+    name: 'GoCardless',
+    category: 'Payment Provider',
+    icon: 'gocardless',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/gocardless\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['pay.gocardless.com', 'gocardless.com']
+  },
+  {
+    name: 'Gumroad',
+    category: 'Payment Provider',
+    icon: 'gumroad',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/gumroad\.com/, /gumroad\.app/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['app.gumroad.com', 'gumroad.com']
+  },
+  {
+    name: 'Authorize.Net',
+    category: 'Payment Provider',
+    icon: 'authorize',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/authorize\.net/, /accept\.web\.authorize\.net/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['accept.web.authorize.net', 'authorize.net']
+  },
+
+  // Authentication (fill gaps)
+  {
+    name: 'WorkOS',
+    category: 'Authentication',
+    icon: 'workos',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/workos\.com/, /api\.workos\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['api.workos.com', 'workos.com']
+  },
+  {
+    name: 'OneLogin',
+    category: 'Authentication',
+    icon: 'onelogin',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/onelogin\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['subdomain.onelogin.com', 'onelogin.com']
+  },
+  {
+    name: 'Passport.js',
+    category: 'Authentication',
+    icon: 'passport',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/passportjs/, /passport\.js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['passportjs.org']
+  },
+  {
+    name: 'NextAuth.js',
+    category: 'Authentication',
+    icon: 'nextauth',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/next-auth/, /api\/auth\/providers/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['/api/auth/providers', 'next-auth/react']
+  },
+  {
+    name: 'Lucia',
+    category: 'Authentication',
+    icon: 'lucia',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/lucia-auth/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['lucia-auth.com']
+  },
+  {
+    name: 'SuperTokens',
+    category: 'Authentication',
+    icon: 'supertokens',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/supertokens\.com/, /supertokens/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['supertokens.com', '/auth/recipe']
+  },
+  {
+    name: 'JumpCloud',
+    category: 'Authentication',
+    icon: 'jumpcloud',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/jumpcloud\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['jumpcloud.com']
+  },
+  {
+    name: 'Zitadel',
+    category: 'Authentication',
+    icon: 'zitadel',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/zitadel\.cloud/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['issuer.zitadel.cloud', 'zitadel.cloud']
+  },
+  {
+    name: 'FusionAuth',
+    category: 'Authentication',
+    icon: 'fusionauth',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/fusionauth/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['fusionauth.io']
+  },
+  {
+    name: 'Ory Kratos',
+    category: 'Authentication',
+    icon: 'ory',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/ory\.sh/, /kratos/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['kratos', 'ory.sh']
+  },
+
+  // Analytics (fill gaps)
+  {
+    name: 'Amplitude',
+    category: 'Analytics',
+    icon: 'amplitude',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/amplitude\.com/, /cdn\.amplitude\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.amplitude.com/libs/analytics-browser', 'amplitude.init(']
+  },
+  {
+    name: 'Heap',
+    category: 'Analytics',
+    icon: 'heap',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/heapanalytics\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.heapanalytics.com/js/heap-12345.js', 'heapanalytics.com']
+  },
+  {
+    name: 'Hotjar',
+    category: 'Analytics',
+    icon: 'hotjar',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/hotjar\.com/, /static\.hotjar\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['static.hotjar.com/c/hotjar-12345.js', 'hotjar.com']
+  },
+  {
+    name: 'FullStory',
+    category: 'Analytics',
+    icon: 'fullstory',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/fullstory\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['fullstory.com/s/init.js', 'window.FS']
+  },
+  {
+    name: 'Smartlook',
+    category: 'Analytics',
+    icon: 'smartlook',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/smartlook\.com/, /smrtlx\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.smrtlx.com', 'smartlook.com']
+  },
+  {
+    name: 'Matomo',
+    category: 'Analytics',
+    icon: 'matomo',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/matomo\.js/, /piwik\.js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['matomo.js', 'piwik.js', 'matomo.org']
+  },
+  {
+    name: 'Plausible',
+    category: 'Analytics',
+    icon: 'plausible',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/plausible\.io/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['plausible.io/js/script.js', 'plausible.io']
+  },
+  {
+    name: 'Fathom',
+    category: 'Analytics',
+    icon: 'fathom',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/usefathom\.com/, /cdn\.usefathom\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.usefathom.com/tracker.js', 'usefathom.com']
+  },
+  {
+    name: 'Umami',
+    category: 'Analytics',
+    icon: 'umami',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/umami\.js/, /umami\.is/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['umami.is/script.js', 'umami.js']
+  },
+  {
+    name: 'Microsoft Clarity',
+    category: 'Analytics',
+    icon: 'microsoftclarity',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/clarity\.ms/, /clarity-project/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['clarity.ms/tag/12345', 'clarity-project']
   }
 ];
 
