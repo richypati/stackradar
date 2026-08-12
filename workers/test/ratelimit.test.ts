@@ -79,9 +79,34 @@ describe("rate limiting", () => {
     expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
   });
 
+  test("key generation scopes on CF-Connecting-IP (not the spoofable x-forwarded-for)", async () => {
+    await seedRateLimit("keys:generate:203.0.113.7", 20, Date.now());
+    const res = await handleApi(
+      generateReq(
+        { email: "cf@test.io" },
+        { "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "198.51.100.66" },
+      ),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
+  });
+
+  test("key generation falls back to x-forwarded-for when CF-Connecting-IP is absent", async () => {
+    await seedRateLimit("keys:generate:198.51.100.10", 20, Date.now());
+    const res = await handleApi(
+      generateReq({ email: "fallback@test.io" }, { "x-forwarded-for": "198.51.100.10" }),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
+  });
+
   test("key generation still works when under the limit", async () => {
     const res = await handleApi(
-      generateReq({ email: "fresh@test.io" }, { "x-forwarded-for": "198.51.100.10" }),
+      generateReq({ email: "fresh@test.io" }, { "cf-connecting-ip": "198.51.100.20" }),
       apiEnv(),
       fakeCtx(),
     );

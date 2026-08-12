@@ -45,7 +45,10 @@ const KEY_GENERATION_RATE_MAX = 20;
 const WEBHOOK_RATE_MAX = 50;
 
 function requestIp(request: Request): string {
-  return request.headers.get("x-forwarded-for") || "127.0.0.1";
+  // Prefer CF-Connecting-IP: Cloudflare sets it and it cannot be client-spoofed.
+  // x-forwarded-for is client-controlled (Cloudflare appends the real IP), so it
+  // is only a fallback for local/non-Cloudflare runtimes.
+  return request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for") || "127.0.0.1";
 }
 
 function rateLimited(): Response {
