@@ -104,6 +104,26 @@ const jpost = (url, body, headers = {}) =>
     body: JSON.stringify(body)
   });
 
+// Email verification (Task B2): the raw token is never returned by the API — it
+// is delivered through the console mailer log. These helpers extract it from the
+// captured server stdout and drive the real /api/v1/auth/verify endpoint.
+function verificationTokenFor(recipient) {
+  const idx = serverStdout.lastIndexOf(`To: ${recipient}`);
+  assert.ok(idx !== -1, `a verification email for ${recipient} should be logged by the console mailer`);
+  const after = serverStdout.slice(idx);
+  const m = after.match(/\/verify\?token=([0-9a-f]{64})/);
+  assert.ok(m, `the verification email for ${recipient} should carry a 64-hex token link`);
+  return m[1];
+}
+
+async function verifyAccount(recipient) {
+  const token = verificationTokenFor(recipient);
+  const res = await fetch(`${BASE_URL}/api/v1/auth/verify?token=${token}`);
+  assert.strictEqual(res.status, 200, 'verifying a fresh token should return 200');
+  const json = await res.json();
+  assert.strictEqual(json.success, true);
+}
+
 async function provisionKey(tier = 'free') {
   const res = await jpost('/api/v1/keys/generate', { email: `api_${Date.now()}@test.io`, tier });
   const json = await res.json();
@@ -579,7 +599,7 @@ async function testAuth() {
   const email = `auth_${Date.now()}@test.io`;
   const password = 'pw-12345678';
 
-  await test('signup creates an account: 201 + session cookie', async () => {
+  await test('signup creates an account: 201 + session cookie + verification email', async () => {
     const res = await jpost('/api/v1/auth/signup', { email, password, name: 'Auth Tester' });
     assert.strictEqual(res.status, 201);
     const cookie = res.headers.get('set-cookie');
@@ -587,15 +607,56 @@ async function testAuth() {
     const json = await res.json();
     assert.strictEqual(json.user.email, email);
     assert.strictEqual(json.user.name, 'Auth Tester');
+    assert.ok(verificationTokenFor(email), 'signup should email a verification link');
+
+    const conn = new Database(TEST_DB);
+    const row = conn.prepare('SELECT email_verified FROM users WHERE email = ?').get(email);
+    conn.close();
+    assert.strictEqual(row.email_verified, 0, 'a new signup starts unverified');
   });
 
-  await test('login returns 200 + session cookie', async () => {
+  await test('login for an unverified account returns 401 EMAIL_NOT_VERIFIED', async () => {
+    const res = await jpost('/api/v1/auth/login', { email, password });
+    assert.strictEqual(res.status, 401);
+    const json = await res.json();
+    assert.strictEqual(json.error, 'EMAIL_NOT_VERIFIED', 'unverified login must carry the specific error');
+  });
+
+  await test('verify?token= marks the account verified (200) and login works', async () => {
+    await verifyAccount(email);
     const res = await jpost('/api/v1/auth/login', { email, password });
     assert.strictEqual(res.status, 200);
     const cookie = res.headers.get('set-cookie');
     assert.ok(cookie && cookie.includes('sr_session='), 'login should set the sr_session cookie');
+  });
+
+  await test('verify?token= with a consumed token returns 400', async () => {
+    const token = verificationTokenFor(email);
+    const res = await fetch(`${BASE_URL}/api/v1/auth/verify?token=${token}`);
+    assert.strictEqual(res.status, 400);
     const json = await res.json();
-    assert.strictEqual(json.user.email, email);
+    assert.ok(json.error, '400 should carry an error key');
+  });
+
+  await test('verify?token= with an unknown token returns 400', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/auth/verify?token=${'a'.repeat(64)}`);
+    assert.strictEqual(res.status, 400);
+  });
+
+  await test('verify?token= with an expired token returns 400', async () => {
+    const expiredEmail = `expired_${Date.now()}@test.io`;
+    const signup = await jpost('/api/v1/auth/signup', { email: expiredEmail, password, name: 'Expired' });
+    assert.strictEqual(signup.status, 201);
+    const conn = new Database(TEST_DB);
+    const userRow = conn.prepare('SELECT id FROM users WHERE email = ?').get(expiredEmail);
+    const expiredToken = 'f'.repeat(64);
+    conn.prepare('INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
+      .run(userRow.id, crypto.createHash('sha256').update(expiredToken).digest('hex'), new Date(Date.now() - 60000).toISOString());
+    conn.close();
+    const res = await fetch(`${BASE_URL}/api/v1/auth/verify?token=${expiredToken}`);
+    assert.strictEqual(res.status, 400);
+    const json = await res.json();
+    assert.strictEqual(json.error, 'Expired Token');
   });
 
   await test('GET /api/v1/auth/me returns the user with a valid session cookie', async () => {
@@ -772,6 +833,7 @@ async function testAuditLog() {
     assert.strictEqual(signup.status, 201);
     const cookie = signup.headers.get('set-cookie');
     assert.ok(cookie && cookie.includes('sr_session='), 'signup should set the sr_session cookie');
+    await verifyAccount(email);
     return cookie;
   }
 
@@ -1619,6 +1681,7 @@ async function testRateLimit() {
     try {
       const email = `login-rl-${Date.now()}@test.io`;
       await jpost('/api/v1/auth/signup', { email, password: 'pw-12345678', name: 'RL' });
+      await verifyAccount(email);
       let saw429 = false;
       for (let i = 0; i < 14; i++) {
         const res = await jpost('/api/v1/auth/login', { email, password: 'pw-12345678' });

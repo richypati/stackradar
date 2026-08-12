@@ -28,6 +28,8 @@ import {
   appendAuditLog,
   getAuditLogs,
   getCachedAnalyses,
+  verifyEmailToken,
+  setUserEmailVerified,
   type ApiKeyRecord,
 } from "./lib/db";
 import {
@@ -40,9 +42,11 @@ import {
   clearSessionCookie,
   sessionExpiryDate,
   getSessionUser,
+  createVerificationToken,
 } from "./lib/auth";
 import { analyzeDomain } from "./lib/prober";
 import { checkTrackedDomainForChanges } from "./lib/alerts";
+import { sendVerificationEmail } from "./lib/mailer";
 import {
   generateReportHTML,
   generateSitemapXML,
@@ -337,14 +341,18 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     try {
       const passwordHash = await hashPassword(password);
       const user = await createUser(env, email, passwordHash, name ?? undefined);
-      const token = newSessionToken();
-      await createUserSession(env, token, user.id);
+      // Email verification: mint a token, persist only its SHA-256 hash, and
+      // deliver the raw token to the inbox. The account starts unverified.
+      const { token } = await createVerificationToken(env, user.id);
+      await sendVerificationEmail(env, { to: user.email, token, origin: url.origin });
+      const sessionToken = newSessionToken();
+      await createUserSession(env, sessionToken, user.id);
       await appendAuditLog(env, { userId: user.id, email: user.email, action: "auth.signup" });
       const res = jsonResponse(201, {
         success: true,
         user: { id: user.id, email: user.email, name: user.name },
       });
-      setSessionCookie(res, token, url.protocol === "https:");
+      setSessionCookie(res, sessionToken, url.protocol === "https:");
       return res;
     } catch (err) {
       if (String(errMessage(err)).toLowerCase().includes("unique")) {
@@ -368,6 +376,12 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (!user || !(await verifyPassword(password, user.password_hash))) {
       return jsonResponse(401, { error: "Unauthorized", message: "Invalid email or password." });
     }
+    if (user.email_verified !== 1) {
+      return jsonResponse(401, {
+        error: "EMAIL_NOT_VERIFIED",
+        message: "Please verify your email address before logging in.",
+      });
+    }
 
     const token = newSessionToken();
     await createUserSession(env, token, user.id);
@@ -378,6 +392,30 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     });
     setSessionCookie(res, token, url.protocol === "https:");
     return res;
+  }
+
+  // GET /api/v1/auth/verify?token=... — consume a verification token. The raw
+  // token is never echoed back; success just flips email_verified on.
+  if (pathname === "/api/v1/auth/verify") {
+    if (method !== "GET") return notFound(request);
+    const token = url.searchParams.get("token");
+    if (!token) {
+      return jsonResponse(400, { error: "Bad Request", message: "A verification token is required." });
+    }
+    const result = await verifyEmailToken(env, token);
+    if (result === "ok") {
+      return jsonResponse(200, { success: true });
+    }
+    if (result === "expired") {
+      return jsonResponse(400, {
+        error: "Expired Token",
+        message: "The verification link has expired. Please sign up again to receive a new one.",
+      });
+    }
+    return jsonResponse(400, {
+      error: "Invalid Token",
+      message: "The verification link is invalid or has already been used.",
+    });
   }
 
   if (pathname === "/api/v1/auth/logout") {
@@ -479,6 +517,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       const name = typeof claims.name === "string" && claims.name.trim().length > 0 ? claims.name.trim() : null;
 
       const user = await upsertUserByEmail(env, email, name ?? undefined);
+      // The IdP vouches for the email, so SSO logins auto-verify the account.
+      await setUserEmailVerified(env, user.id);
       const token = newSessionToken();
       await createUserSession(env, token, user.id);
       await appendAuditLog(env, { userId: user.id, email: user.email, action: "auth.oidc" });

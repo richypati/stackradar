@@ -31,6 +31,7 @@ const { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity, computeB
 const prober = require('../lib/prober');
 const { runMaintenanceCycle, runScheduledExport } = require('../lib/monitor');
 const mailer = require('../lib/mailer');
+const auth = require('../lib/auth');
 
 let passed = 0;
 let failed = 0;
@@ -680,6 +681,95 @@ async function testMailer() {
 }
 
 // ------------------------------------------------------------------
+// Email verification (Task B2): createVerificationToken / verifyEmailToken
+// ------------------------------------------------------------------
+async function testEmailVerification() {
+  console.log('\n▶ lib/db.js + lib/auth.js: email verification helpers');
+
+  await test('createVerificationToken mints a 64-hex token and stores only the SHA-256 hash', () => {
+    const user = db.createUser(`ev_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'EV');
+    const result = auth.createVerificationToken(user.id);
+    assert.match(result.token, /^[0-9a-f]{64}$/, 'token should be 32 bytes of hex');
+    assert.strictEqual(result.tokenHash, auth.sha256Hex(result.token), 'tokenHash should be the SHA-256 of the token');
+    assert.ok(new Date(result.expiresAt) > new Date(), 'expiry should be in the future');
+
+    const row = db.db.prepare('SELECT token_hash, expires_at FROM email_verifications WHERE user_id = ?').get(user.id);
+    assert.ok(row, 'a verification row should be persisted');
+    assert.strictEqual(row.token_hash, result.tokenHash, 'only the hash is stored at rest');
+    assert.notStrictEqual(row.token_hash, result.token, 'the raw token must never be stored');
+    assert.strictEqual(row.expires_at, result.expiresAt, 'the stored expiry should match');
+  });
+
+  await test('verifyEmailToken returns ok, marks verified, and deletes the token row', () => {
+    const user = db.createUser(`ev_ok_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'EV');
+    const { token } = auth.createVerificationToken(user.id);
+    assert.strictEqual(db.verifyEmailToken(token), 'ok');
+    assert.strictEqual(db.getUserByEmail(user.email).email_verified, 1, 'the account should now be verified');
+    const row = db.db.prepare('SELECT id FROM email_verifications WHERE user_id = ?').get(user.id);
+    assert.strictEqual(row, undefined, 'the token row should be deleted after use');
+  });
+
+  await test('verifyEmailToken rejects an unknown token and an expired token', () => {
+    const user = db.createUser(`ev_bad_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'EV');
+    assert.strictEqual(db.verifyEmailToken('deadbeef'.repeat(8)), 'invalid', 'an unknown token is invalid');
+    assert.strictEqual(db.getUserByEmail(user.email).email_verified, 0, 'an invalid token must not verify the account');
+
+    const { token, tokenHash } = auth.createVerificationToken(user.id);
+    db.db.prepare('UPDATE email_verifications SET expires_at = ? WHERE token_hash = ?').run(new Date(Date.now() - 60000).toISOString(), tokenHash);
+    assert.strictEqual(db.verifyEmailToken(token), 'expired', 'an expired token is reported as expired');
+    assert.strictEqual(db.getUserByEmail(user.email).email_verified, 0, 'an expired token must not verify the account');
+  });
+
+  await test('setUserEmailVerified marks an account verified (OIDC/trusted IdP path)', () => {
+    const user = db.createUser(`ev_oidc_${Date.now()}@test.io`, 'sso:no-password', 'EV');
+    assert.strictEqual(db.getUserByEmail(user.email).email_verified, 0);
+    db.setUserEmailVerified(user.id);
+    assert.strictEqual(db.getUserByEmail(user.email).email_verified, 1);
+  });
+}
+
+// ------------------------------------------------------------------
+// Guarded bootstrap: pre-existing (legacy) accounts are backfilled verified
+// ------------------------------------------------------------------
+async function testBootstrapBackfill() {
+  console.log('\n▶ lib/db.js: guarded email_verified bootstrap for legacy DBs');
+  const legacyDb = path.join(os.tmpdir(), `stackradar-legacy-${process.pid}.db`);
+  const sqlite = require('better-sqlite3');
+  const legacy = new sqlite(legacyDb);
+  legacy.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      name TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    INSERT INTO users (email, password_hash, name) VALUES ('legacy@stackradar.io', 'scrypt:16384$salt$hash', 'Legacy');
+  `);
+  legacy.close();
+
+  const probe = path.join(os.tmpdir(), `stackradar-probe-${process.pid}.js`);
+  fs.writeFileSync(probe, `
+    process.env.DB_PATH = ${JSON.stringify(legacyDb)};
+    const db = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'db.js'))});
+    const row = db.getUserByEmail('legacy@stackradar.io');
+    if (!row || row.email_verified !== 1) {
+      console.error('NOT_VERIFIED', JSON.stringify(row));
+      process.exit(1);
+    }
+    console.log('VERIFIED');
+  `);
+  const { spawnSync } = require('child_process');
+  const out = spawnSync(process.execPath, [probe], { encoding: 'utf8' });
+  assert.strictEqual(out.status, 0, `guarded bootstrap should backfill legacy users to verified: ${out.stderr || out.stdout}`);
+  assert.ok(out.stdout.includes('VERIFIED'));
+  fs.unlinkSync(probe);
+  for (const suffix of ['', '-wal', '-shm']) {
+    try { fs.unlinkSync(legacyDb + suffix); } catch (e) {}
+  }
+}
+
+// ------------------------------------------------------------------
 async function main() {
   console.log('=======================================================');
   console.log('🧪 StackRadar Library Unit Test Suite');
@@ -693,6 +783,8 @@ async function main() {
   await testProber();
   await testMonitor();
   await testMailer();
+  await testEmailVerification();
+  await testBootstrapBackfill();
 
   console.log('\n=======================================================');
   console.log('📊 FINAL SUMMARY');

@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import { getKeyUsage, getRecentRequests, getLatencyTrend, logWebhook, getWebhookLogs, createApiKey, getAuditLogs, hashApiKey } from "../src/lib/db";
+import { getKeyUsage, getRecentRequests, getLatencyTrend, logWebhook, getWebhookLogs, createApiKey, getAuditLogs, getUserByEmail, hashApiKey } from "../src/lib/db";
+import { createVerificationToken } from "../src/lib/auth";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
 
@@ -75,9 +76,22 @@ describe("audit log (accounts)", () => {
     return `sr_session=${token}`;
   }
 
+  async function verifyAccount(email: string): Promise<void> {
+    const user = await getUserByEmail(env, email);
+    expect(user).not.toBeNull();
+    const { token } = await createVerificationToken(env, user!.id);
+    const res = await handleApi(
+      new Request(`https://example.com/api/v1/auth/verify?token=${token}`),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(200);
+  }
+
   it("records auth.signup and auth.login for a user", async () => {
     const email = `audit-${Date.now()}@test.io`;
     await jpost("/api/v1/auth/signup", { email, password: "pw-12345678" });
+    await verifyAccount(email);
     const login = await jpost("/api/v1/auth/login", { email, password: "pw-12345678" });
     expect(login.status).toBe(200);
 
@@ -127,6 +141,7 @@ describe("audit log (accounts)", () => {
   it("GET /api/v1/auth/audit returns the caller's rows with a session", async () => {
     const email = `audit-me-${Date.now()}@test.io`;
     const cookie = await signupCookie(email);
+    await verifyAccount(email);
     await jpost("/api/v1/auth/login", { email, password: "pw-12345678" });
 
     const res = await handleApi(

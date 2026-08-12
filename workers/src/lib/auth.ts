@@ -1,4 +1,4 @@
-import { getUserBySessionTokenHash, deleteSession, type Env } from "./db";
+import { getUserBySessionTokenHash, deleteSession, storeVerificationToken, type Env } from "./db";
 
 export interface SessionUser {
   id: number;
@@ -10,6 +10,7 @@ export interface SessionUser {
 export const SESSION_COOKIE = "sr_session";
 export const SESSION_DAYS = 30;
 const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
+export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_KEY_BYTES = 32;
 const enc = new TextEncoder();
@@ -74,6 +75,25 @@ export function constantTimeEqual(a: string, b: string): boolean {
 export async function sha256Hex(input: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", enc.encode(input));
   return toHex(new Uint8Array(digest));
+}
+
+export interface VerificationToken {
+  token: string;
+  tokenHash: string;
+  expiresAt: string;
+}
+
+/**
+ * Mint and persist an email-verification token (32-byte hex, SHA-256 hash at
+ * rest, 24h expiry). The raw token is returned to the caller ONCE for delivery
+ * to the user's inbox; only the hash is stored.
+ */
+export async function createVerificationToken(env: Env, userId: number): Promise<VerificationToken> {
+  const token = newSessionToken();
+  const tokenHash = await sha256Hex(token);
+  const expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS).toISOString();
+  await storeVerificationToken(env, userId, tokenHash, expiresAt);
+  return { token, tokenHash, expiresAt };
 }
 
 export function setSessionCookie(response: Response, token: string, secure = false): void {

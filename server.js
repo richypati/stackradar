@@ -27,6 +27,8 @@ const {
   createUser,
   upsertUserByEmail,
   deleteSession,
+  verifyEmailToken,
+  setUserEmailVerified,
   appendAuditLog,
   getAuditLogs,
   getCachedAnalyses
@@ -39,8 +41,10 @@ const {
   getSessionUser,
   newUserSession,
   newSessionToken,
+  createVerificationToken,
   constantTimeEqual
 } = require('./lib/auth');
+const { sendVerificationEmail } = require('./lib/mailer');
 const { analyzeDomain } = require('./lib/prober');
 const { mapAnalysisToCrmPayload, pushToCrm, credentialsError } = require('./lib/integrations');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG, toCsv } = require('./lib/seo');
@@ -168,9 +172,13 @@ app.post('/api/v1/auth/signup', (req, res) => {
   try {
     const passwordHash = hashPassword(password);
     const user = createUser(email, passwordHash, name);
-    const token = newUserSession(user.id);
+    // Email verification: mint a token, persist only its SHA-256 hash, and
+    // deliver the raw token to the inbox. The account starts unverified.
+    const { token } = createVerificationToken(user.id);
+    sendVerificationEmail(process.env, { to: user.email, token, origin: `${req.protocol}://${req.get('host')}` });
+    const sessionToken = newUserSession(user.id);
     appendAuditLog({ userId: user.id, email: user.email, action: 'auth.signup' });
-    setSessionCookie(res, token, req.secure || req.protocol === 'https');
+    setSessionCookie(res, sessionToken, req.secure || req.protocol === 'https');
     return res.status(201).json({ success: true, user: { id: user.id, email: user.email, name: user.name } });
   } catch (err) {
     if (String(err && err.message).toLowerCase().includes('unique')) {
@@ -188,11 +196,40 @@ app.post('/api/v1/auth/login', (req, res) => {
   if (!user || typeof password !== 'string' || !verifyPassword(password, user.password_hash)) {
     return res.status(401).json({ error: 'Unauthorized', message: 'Invalid email or password.' });
   }
+  if (user.email_verified !== 1) {
+    return res.status(401).json({
+      error: 'EMAIL_NOT_VERIFIED',
+      message: 'Please verify your email address before logging in.'
+    });
+  }
 
   const token = newUserSession(user.id);
   appendAuditLog({ userId: user.id, email: user.email, action: 'auth.login' });
   setSessionCookie(res, token, req.secure || req.protocol === 'https');
   return res.json({ success: true, user: { id: user.id, email: user.email, name: user.name } });
+});
+
+// GET /api/v1/auth/verify?token=... — consume a verification token. The raw
+// token is never echoed back; success just flips email_verified on.
+app.get('/api/v1/auth/verify', (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  if (!token) {
+    return res.status(400).json({ error: 'Bad Request', message: 'A verification token is required.' });
+  }
+  const result = verifyEmailToken(token);
+  if (result === 'ok') {
+    return res.json({ success: true });
+  }
+  if (result === 'expired') {
+    return res.status(400).json({
+      error: 'Expired Token',
+      message: 'The verification link has expired. Please sign up again to receive a new one.'
+    });
+  }
+  return res.status(400).json({
+    error: 'Invalid Token',
+    message: 'The verification link is invalid or has already been used.'
+  });
 });
 
 app.post('/api/v1/auth/logout', (req, res) => {
@@ -308,6 +345,8 @@ app.get('/api/v1/auth/oidc/callback', async (req, res) => {
     const name = typeof claims.name === 'string' && claims.name.trim().length > 0 ? claims.name.trim() : null;
 
     const user = upsertUserByEmail(email, name || undefined);
+    // The IdP vouches for the email, so SSO logins auto-verify the account.
+    setUserEmailVerified(user.id);
     const token = newUserSession(user.id);
     appendAuditLog({ userId: user.id, email: user.email, action: 'auth.oidc' });
     setSessionCookie(res, token, req.secure || req.protocol === 'https');

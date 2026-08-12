@@ -73,6 +73,7 @@ export interface UserRecord {
   password_hash: string;
   name: string | null;
   created_at?: string;
+  email_verified?: number;
 }
 
 export interface AuditLogRow {
@@ -132,6 +133,49 @@ export async function createSession(env: Env, tokenHash: string, userId: number,
 
 export async function deleteSession(env: Env, tokenHash: string): Promise<void> {
   await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+}
+
+// ---- Email verification (Task B2) ----
+
+export interface VerificationTokenRow {
+  id: number;
+  user_id: number;
+  token_hash: string;
+  expires_at: string;
+  email: string;
+}
+
+/** Persist a verification token. Only the SHA-256 hash is ever stored. */
+export async function storeVerificationToken(env: Env, userId: number, tokenHash: string, expiresAt: string): Promise<void> {
+  await env.DB.prepare(
+    "INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)"
+  ).bind(userId, tokenHash, expiresAt).run();
+}
+
+/**
+ * Consume a verification token. Returns "ok" after marking the account verified
+ * and deleting the token row; "invalid" for an unknown token; "expired" when the
+ * token exists but its deadline has passed (the row is cleaned up).
+ */
+export async function verifyEmailToken(env: Env, token: string): Promise<"ok" | "invalid" | "expired"> {
+  if (!token) return "invalid";
+  const tokenHash = await hashApiKey(token);
+  const row = (await env.DB.prepare(
+    "SELECT ev.id, ev.user_id, ev.expires_at, u.email FROM email_verifications ev JOIN users u ON u.id = ev.user_id WHERE ev.token_hash = ?"
+  ).bind(tokenHash).first()) as VerificationTokenRow | null;
+  if (!row) return "invalid";
+  if (new Date(row.expires_at) < new Date()) {
+    await env.DB.prepare("DELETE FROM email_verifications WHERE id = ?").bind(row.id).run();
+    return "expired";
+  }
+  await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(row.user_id).run();
+  await env.DB.prepare("DELETE FROM email_verifications WHERE id = ?").bind(row.id).run();
+  return "ok";
+}
+
+/** Mark an account verified. Used by OIDC/SSO, where the IdP vouches for the email. */
+export async function setUserEmailVerified(env: Env, userId: number): Promise<void> {
+  await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(userId).run();
 }
 
 export interface AuditLogEntry {

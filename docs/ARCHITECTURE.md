@@ -547,6 +547,22 @@ SAML IdP is fronted by an OIDC adapter (e.g. a broker that terminates SAML and
 speaks the same `authorization_code` flow this callback implements), so the
 callback logic is reused unchanged.
 
+### 8.2 Email verification
+
+Signup (`POST /api/v1/auth/signup`) creates the account unverified, mints a
+verification token (32-byte hex, **SHA-256 hash stored at rest**, 24h expiry),
+and emails a `/verify?token=...` link through the pluggable mailer. The account
+still receives a session so it can browse; **login for an unverified account
+returns `401 EMAIL_NOT_VERIFIED`** (distinct from the wrong-password 401).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/auth/verify?token=...` | Consume a token → marks `email_verified=1`, deletes the row. `200 {success:true}` on success; `400 {error, message}` for invalid/expired/replayed tokens. |
+
+Legacy and demo accounts predate verification and are backfilled to
+`email_verified=1` by the migration / guarded Express bootstrap. OIDC/SSO
+logins auto-verify the account because the IdP vouches for the email.
+
 ---
 
 ## 9. Security Model

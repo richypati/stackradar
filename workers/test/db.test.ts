@@ -21,6 +21,7 @@ import {
 import { runScheduledExport, dispatchStackChangedWebhook } from "../src/lib/maintenance";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
+import { sha256Hex, createVerificationToken } from "../src/lib/auth";
 import {
   mapAnalysisToCrmPayload,
   providerRequest,
@@ -42,6 +43,46 @@ function fakeCtx(): ExecutionContext {
 async function privacyDelete(overrideDays: string) {
   const req = new Request("https://example.com/api/v1/privacy/visitors", { method: "DELETE" });
   return handleApi(req, privacyEnv(overrideDays), fakeCtx());
+}
+
+const BASE_URL = "https://stackradar.stackradarapp.workers.dev";
+
+/**
+ * Mint a fresh verification token for the account and consume it through the
+ * real `GET /api/v1/auth/verify` endpoint, leaving the account verified.
+ */
+async function verifyAccount(email: string): Promise<void> {
+  const user = await getUserByEmail(env, email);
+  expect(user).not.toBeNull();
+  const { token } = await createVerificationToken(env, user!.id);
+  const res = await SELF.fetch(`${BASE_URL}/api/v1/auth/verify?token=${token}`);
+  expect(res.status).toBe(200);
+}
+
+/**
+ * Run `fn` while capturing console.log output. The Worker and the test share an
+ * isolate, so stubbing the global console also captures logs from `SELF.fetch`
+ * (e.g. the console mailer). This is how tests prove the verification email was
+ * "sent" and recover the raw token, which is never exposed in an API response.
+ */
+async function withCapturedConsole<T>(fn: (logged: string[]) => Promise<T>): Promise<T> {
+  const logged: string[] = [];
+  const original = console;
+  vi.stubGlobal("console", {
+    ...original,
+    log: (...args: unknown[]) => { logged.push(args.map(String).join(" ")); },
+  });
+  try {
+    return await fn(logged);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
+function extractVerifyToken(logged: string[]): string {
+  const token = logged.map((l) => l.match(/\/verify\?token=([0-9a-f]{64})/)?.[1]).find(Boolean);
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+  return token!;
 }
 
 describe("db", () => {
@@ -201,6 +242,8 @@ describe("auth routes", () => {
     const signupCookie = signup.headers.get("set-cookie");
     expect(signupCookie).toContain("sr_session=");
 
+    await verifyAccount(email);
+
     const login = await post("/api/v1/auth/login", { email, password: "pw-12345678" });
     expect(login.status).toBe(200);
     const cookie = login.headers.get("set-cookie");
@@ -233,6 +276,105 @@ describe("auth routes", () => {
   it("me without a cookie returns 401", async () => {
     const res = await SELF.fetch(`${BASE}/api/v1/auth/me`);
     expect(res.status).toBe(401);
+  });
+});
+
+describe("email verification (B2)", () => {
+  const BASE = "https://stackradar.stackradarapp.workers.dev";
+
+  function post(path: string, body: unknown) {
+    return SELF.fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("signup mints a hashed verification token, emails the link, and leaves the account unverified", async () => {
+    const email = `verify-${Date.now()}@test.io`;
+    await withCapturedConsole(async (logged) => {
+      const signup = await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "V" });
+      expect(signup.status).toBe(201);
+      expect(signup.headers.get("set-cookie")).toContain("sr_session=");
+
+      // No raw token is ever exposed in an API response.
+      const signupJson = (await signup.json()) as Record<string, unknown>;
+      expect(JSON.stringify(signupJson)).not.toContain("verify?token=");
+
+      // The verification email is "sent" through the console mailer with the link.
+      expect(logged.some((l) => l.includes("Verify your email") && l.includes(email))).toBe(true);
+      const token = extractVerifyToken(logged);
+
+      // Only the SHA-256 hash is stored at rest — never the raw token.
+      const row = (await env.DB.prepare(
+        "SELECT token_hash FROM email_verifications ev JOIN users u ON u.id = ev.user_id WHERE u.email = ?"
+      ).bind(email).first()) as { token_hash: string } | null;
+      expect(row).not.toBeNull();
+      expect(row!.token_hash).toBe(await sha256Hex(token));
+      expect(row!.token_hash).not.toBe(token);
+
+      const user = await getUserByEmail(env, email);
+      expect(user?.email_verified).toBe(0);
+    });
+  });
+
+  it("unverified login is rejected with EMAIL_NOT_VERIFIED; verify?token= unblocks it", async () => {
+    const email = `verify-flow-${Date.now()}@test.io`;
+    await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "VF" });
+
+    const blocked = await post("/api/v1/auth/login", { email, password: "pw-12345678" });
+    expect(blocked.status).toBe(401);
+    expect(((await blocked.json()) as { error: string }).error).toBe("EMAIL_NOT_VERIFIED");
+
+    await verifyAccount(email);
+
+    const login = await post("/api/v1/auth/login", { email, password: "pw-12345678" });
+    expect(login.status).toBe(200);
+  });
+
+  it("a consumed token is rejected on replay (400)", async () => {
+    const email = `verify-replay-${Date.now()}@test.io`;
+    let token = "";
+    await withCapturedConsole(async (logged) => {
+      await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "VR" });
+      token = extractVerifyToken(logged);
+
+      const first = await SELF.fetch(`${BASE}/api/v1/auth/verify?token=${token}`);
+      expect(first.status).toBe(200);
+    });
+
+    const again = await SELF.fetch(`${BASE}/api/v1/auth/verify?token=${token}`);
+    expect(again.status).toBe(400);
+  });
+
+  it("verify with an unknown token returns 400", async () => {
+    const res = await SELF.fetch(`${BASE}/api/v1/auth/verify?token=${"ab".repeat(32)}`);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("Invalid Token");
+  });
+
+  it("verify with an expired token returns 400", async () => {
+    const user = await createUser(env, `expired-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "E");
+    const token = "ee".repeat(32);
+    await env.DB.prepare("INSERT INTO email_verifications (user_id, token_hash, expires_at) VALUES (?, ?, ?)")
+      .bind(user.id, await sha256Hex(token), new Date(Date.now() - 60_000).toISOString())
+      .run();
+    const res = await SELF.fetch(`${BASE}/api/v1/auth/verify?token=${token}`);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("Expired Token");
+  });
+
+  it("new signups default to unverified; backfilling existing rows verifies them (migration 0007)", async () => {
+    const legacy = await createUser(env, `legacy-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "Legacy");
+    await env.DB.prepare("UPDATE users SET email_verified = 0 WHERE id = ?").bind(legacy.id).run();
+    expect((await getUserByEmail(env, legacy.email))?.email_verified).toBe(0);
+
+    // migration 0007 backfill: pre-existing accounts predate verification.
+    await env.DB.prepare("UPDATE users SET email_verified = 1").run();
+    expect((await getUserByEmail(env, legacy.email))?.email_verified).toBe(1);
+
+    const fresh = await createUser(env, `fresh-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "F");
+    expect(fresh.email_verified).toBe(0);
   });
 });
 
@@ -740,6 +882,7 @@ describe("auth route hardening", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password: "pw-12345678", name: "RL" }),
     });
+    await verifyAccount(email);
     let saw429 = false;
     for (let i = 0; i < 14; i++) {
       const res = await authFetch("/api/v1/auth/login", {
