@@ -1,10 +1,11 @@
 import { env, SELF } from "cloudflare:test";
-import { describe, it, test, expect } from "vitest";
+import { describe, it, test, expect, vi, afterEach } from "vitest";
 import {
   createApiKey,
   getApiKey,
   cacheDomain,
   getCachedDomain,
+  getCachedAnalyses,
   getRecentVisitors,
   logVisitor,
   purgeOldVisitors,
@@ -13,7 +14,9 @@ import {
   createSession,
   getUserBySessionTokenHash,
   deleteSession,
+  type Env,
 } from "../src/lib/db";
+import { runScheduledExport } from "../src/lib/maintenance";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
 import {
@@ -469,5 +472,53 @@ describe("crm integrations", () => {
     await expect(
       pushToCrm("salesforce", {} as CrmPayload, { objectType: "Contact", token: "t" } as CrmConfig),
     ).rejects.toThrow(/SALESFORCE_INSTANCE/);
+  });
+});
+
+describe("scheduled export (warehouse dump)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("scheduled export batches analyses to the destination", async () => {
+    const sent = await runScheduledExport(env, "http://127.0.0.1:9/none");
+    expect(sent).toBe(0); // unreachable dest -> 0 sent, no crash
+  });
+
+  test("scheduled export is a no-op when EXPORT_DEST_URL is unset", async () => {
+    const sent = await runScheduledExport(env);
+    expect(sent).toBe(0);
+  });
+
+  test("scheduled export POSTs JSONL of seeded rows with the Bearer header", async () => {
+    await cacheDomain(env, "warehouse-a.example.com", { domain: "warehouse-a.example.com", tech_count: 2, scanned_at: "2026-08-11T00:00:00.000Z" }, 3600);
+    await cacheDomain(env, "warehouse-b.example.com", { domain: "warehouse-b.example.com", tech_count: 4, scanned_at: "2026-08-11T01:00:00.000Z" }, 3600);
+
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return new Response("ok", { status: 200 });
+    });
+
+    const exportEnv = { ...env, EXPORT_TOKEN: "test-export-token" } as Env;
+    const expected = (await getCachedAnalyses(exportEnv)).length;
+    expect(expected).toBeGreaterThanOrEqual(2);
+    const sent = await runScheduledExport(exportEnv, "http://127.0.0.1:12345/dump");
+
+    expect(sent).toBe(expected);
+    expect(calls.length).toBe(1);
+    expect(calls[0].url).toBe("http://127.0.0.1:12345/dump");
+    const body = calls[0].init?.body as string;
+    const lines = body.trim().split("\n");
+    expect(lines.length).toBe(expected);
+    for (const line of lines) {
+      expect(() => JSON.parse(line)).not.toThrow();
+    }
+    expect(body).toContain("warehouse-a.example.com");
+    expect(body).toContain("warehouse-b.example.com");
+
+    const headers = calls[0].init?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer test-export-token");
+    expect(headers["Content-Type"]).toBe("application/x-ndjson");
   });
 });

@@ -15,6 +15,7 @@
 const assert = require('assert');
 const os = require('os');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 
 // Isolate the DB from any real environment / repo data
@@ -28,7 +29,7 @@ const payments = require('../lib/payments');
 const { SIGNATURES, matchSignatures } = require('../lib/signatures');
 const { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity, computeBudgetModel } = require('../lib/prober');
 const prober = require('../lib/prober');
-const { runMaintenanceCycle } = require('../lib/monitor');
+const { runMaintenanceCycle, runScheduledExport } = require('../lib/monitor');
 
 let passed = 0;
 let failed = 0;
@@ -448,6 +449,56 @@ async function testMonitor() {
   console.log('\n▶ lib/monitor.js: maintenance daemon');
   await test('exports runMaintenanceCycle as a function', () => {
     assert.strictEqual(typeof runMaintenanceCycle, 'function');
+  });
+  await test('exports runScheduledExport as a function', () => {
+    assert.strictEqual(typeof runScheduledExport, 'function');
+  });
+  await test('scheduled export returns 0 on an unreachable destination without crashing', async () => {
+    const sent = await runScheduledExport({ destUrl: 'http://127.0.0.1:9/none' });
+    assert.strictEqual(sent, 0);
+  });
+  await test('scheduled export is a no-op when EXPORT_DEST_URL is unset', async () => {
+    const prev = process.env.EXPORT_DEST_URL;
+    delete process.env.EXPORT_DEST_URL;
+    try {
+      const sent = await runScheduledExport();
+      assert.strictEqual(sent, 0);
+    } finally {
+      if (prev !== undefined) process.env.EXPORT_DEST_URL = prev;
+    }
+  });
+  await test('scheduled export POSTs JSONL with the Bearer header to a live receiver', async () => {
+    db.cacheDomain('wh-a.example.com', { domain: 'wh-a.example.com', tech_count: 2, scanned_at: '2026-08-11T00:00:00.000Z' }, 3600);
+    db.cacheDomain('wh-b.example.com', { domain: 'wh-b.example.com', tech_count: 4, scanned_at: '2026-08-11T01:00:00.000Z' }, 3600);
+
+    let receivedBody = '';
+    let receivedAuth = '';
+    const server = http.createServer((req, res) => {
+      receivedAuth = req.headers.authorization || '';
+      let data = '';
+      req.on('data', (chunk) => { data += chunk; });
+      req.on('end', () => {
+        receivedBody = data;
+        res.writeHead(200);
+        res.end('ok');
+      });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    try {
+      const expected = db.getCachedAnalyses().length;
+      assert.ok(expected >= 2, 'at least the seeded domains should be cached');
+      const sent = await runScheduledExport({ destUrl: `http://127.0.0.1:${port}/dump`, token: 'test-token' });
+      assert.strictEqual(sent, expected, 'rows sent should match the cached row count');
+      assert.strictEqual(receivedAuth, 'Bearer test-token');
+      const lines = receivedBody.trim().split('\n');
+      assert.strictEqual(lines.length, expected, 'body should have one JSONL line per cached row');
+      for (const line of lines) assert.doesNotThrow(() => JSON.parse(line));
+      assert.ok(receivedBody.includes('wh-a.example.com'), 'body should include the first seeded domain');
+      assert.ok(receivedBody.includes('wh-b.example.com'), 'body should include the second seeded domain');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 }
 

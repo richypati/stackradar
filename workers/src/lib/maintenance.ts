@@ -1,4 +1,4 @@
-import { cleanExpiredCache, getAllTrackedDomains, logWebhook, type Env } from "./db";
+import { cleanExpiredCache, getAllTrackedDomains, getCachedAnalyses, logWebhook, type Env } from "./db";
 import { analyzeDomain } from "./prober";
 import { checkTrackedDomainForChanges } from "./alerts";
 import { POPULAR_DOMAINS } from "./seo";
@@ -14,6 +14,7 @@ const SEED_DOMAINS = [
 
 const WARM_TOP = 5;
 const SCAN_CAP_PER_RUN = 10;
+const EXPORT_CHUNK_SIZE = 500;
 
 export async function runCacheMaintenance(env: Env) {
   const purged = await cleanExpiredCache(env);
@@ -44,7 +45,48 @@ export async function runProdCron(env: Env) {
       }
     } catch { /* one failure must not abort the run */ }
   }
-  return { purged, warmed, scanned, checked, dispatched };
+
+  const exported = await runScheduledExport(env);
+  return { purged, warmed, scanned, checked, dispatched, exported };
+}
+
+/**
+ * Hourly warehouse dump: select every non-expired cached analysis, serialize
+ * it as JSONL, and POST it to the configured destination. When
+ * `EXPORT_DEST_URL` is unset the job is a no-op that returns 0. Failures are
+ * logged to `webhook_logs` and never crash the caller; the return value is the
+ * number of rows successfully delivered.
+ */
+export async function runScheduledExport(env: Env, destOverride?: string): Promise<number> {
+  const destUrl = destOverride || env.EXPORT_DEST_URL;
+  if (!destUrl) return 0;
+
+  const analyses = await getCachedAnalyses(env);
+  if (analyses.length === 0) return 0;
+  const lines = analyses.map((a) => JSON.stringify(a));
+
+  const headers = {
+    "Authorization": `Bearer ${env.EXPORT_TOKEN ?? ""}`,
+    "Content-Type": "application/x-ndjson",
+  };
+
+  let sent = 0;
+  for (let i = 0; i < lines.length; i += EXPORT_CHUNK_SIZE) {
+    const chunk = lines.slice(i, i + EXPORT_CHUNK_SIZE);
+    const body = chunk.join("\n") + "\n";
+    try {
+      const res = await fetch(destUrl, { method: "POST", headers, body });
+      if (!res.ok) {
+        await logWebhook(env, "export", destUrl, res.status);
+        break;
+      }
+      sent += chunk.length;
+    } catch {
+      await logWebhook(env, "export", destUrl, 500);
+      break;
+    }
+  }
+  return sent;
 }
 
 async function dispatchStackChangedWebhook(

@@ -1,6 +1,8 @@
 export interface Env {
   DB: D1Database;
   PRIVACY_RETENTION_DAYS?: string;
+  EXPORT_DEST_URL?: string;
+  EXPORT_TOKEN?: string;
 }
 
 declare module "cloudflare:test" {

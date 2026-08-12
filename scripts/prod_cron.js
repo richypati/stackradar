@@ -3,7 +3,7 @@
  * Executes periodic cache warming, index updates, and API health telemetry.
  */
 
-const { runMaintenanceCycle } = require('../lib/monitor');
+const { runMaintenanceCycle, runScheduledExport } = require('../lib/monitor');
 const { runBatchScanner } = require('./batch_scan_top1000');
 
 async function prodCronLoop() {
@@ -11,6 +11,8 @@ async function prodCronLoop() {
   try {
     await runMaintenanceCycle();
     await runBatchScanner();
+    const exported = await runScheduledExport();
+    console.log(`[Production Cron] 📤 Scheduled export sent ${exported} analyses.`);
     console.log(`[Production Cron] ✅ All tasks completed successfully.`);
   } catch (err) {
     console.error(`[Production Cron] ❌ Execution error:`, err.message);
