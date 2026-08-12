@@ -647,7 +647,7 @@ These are intentional or accepted differences today — worth knowing when readi
 5. **Rate limiting**: Express uses IP rate limiting; Worker enforces per-key quotas only.
 6. **Port normalization**: `normalizeDomain` strips ports in the Express build (fixed in `1c1f5b2`); the Worker build does **not** yet strip ports.
 7. **Cache expiry**: the ISO-vs-`CURRENT_TIMESTAMP` comparison bug was fixed in the Express `lib/db.js` (`1c1f5b2`); the Worker uses ISO comparisons and was never affected.
-8. **`contact_emails`**: removed from the product in v6.1.0, but the Express `lib/prober.js` still emits the field; the Worker does not.
+8. **`contact_emails`**: removed from the product in v6.1.0; the Worker never emitted it and the Express `lib/prober.js` no longer emits it (aligned by the Task 5.2 review; `ANALYSIS_FIELDS` in both probers is the field contract).
 
 ---
 

@@ -237,7 +237,7 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
   const budget_model = computeBudgetModel(detectedTech);
   const totalCost = budget_model.estimated_total_usd;
 
-  const result: AnalysisResult = {
+  const result = createAnalysisResult({
     domain,
     status: res.statusCode === 200 ? "online" : res.statusCode < 500 ? "active" : "unreachable",
     http_status: res.statusCode,
@@ -255,10 +255,61 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
     data_age_ms: 0,
     scanned_at: new Date().toISOString(),
     next_refresh_at: new Date(Date.now() + 86400_000).toISOString(),
-  };
+  });
 
   // Save to DB cache for 24 hours
   await cacheDomain(env, domain, result, 86400);
 
   return result;
 }
+
+// Single construction point for the AnalysisResult shape. ANALYSIS_FIELDS is
+// derived from the object this returns, so the field contract cannot silently
+// diverge from what analyzeDomain actually emits.
+function createAnalysisResult(inputs: AnalysisResult): AnalysisResult {
+  return {
+    domain: inputs.domain,
+    status: inputs.status,
+    http_status: inputs.http_status,
+    response_time_ms: inputs.response_time_ms,
+    tech_stack: inputs.tech_stack,
+    tech_count: inputs.tech_count,
+    estimated_monthly_spend: inputs.estimated_monthly_spend,
+    budget_tier: inputs.budget_tier,
+    total_cost_usd: inputs.total_cost_usd,
+    budget_model: inputs.budget_model,
+    security_audit: inputs.security_audit,
+    server_header: inputs.server_header,
+    analyzed_at: inputs.analyzed_at,
+    cached: inputs.cached,
+    data_age_ms: inputs.data_age_ms,
+    scanned_at: inputs.scanned_at,
+    next_refresh_at: inputs.next_refresh_at,
+  };
+}
+
+// Source of truth for the cross-runtime AnalysisResult field contract. The
+// Express prober exports the same list; test/contract.test.js asserts the two
+// are equal. contact_emails was removed from the product in v6.1.0 and is
+// intentionally absent here (see docs/ARCHITECTURE.md).
+export const ANALYSIS_FIELDS: string[] = Object.keys(
+  createAnalysisResult({
+    domain: "",
+    status: "",
+    http_status: 200,
+    response_time_ms: 0,
+    tech_stack: [],
+    tech_count: 0,
+    estimated_monthly_spend: "",
+    budget_tier: "",
+    total_cost_usd: 0,
+    budget_model: { estimated_total_usd: 0, tier: "", confidence: "low", method: "catalog_estimate", disclaimer: "" },
+    security_audit: { score: 0, grade: "", checks: [], assessment_type: "header_inspection", label: "" },
+    server_header: "",
+    analyzed_at: "",
+    cached: false,
+    data_age_ms: 0,
+    scanned_at: "",
+    next_refresh_at: "",
+  }),
+);

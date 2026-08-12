@@ -14,7 +14,9 @@
  * method-mismatch / unknown-path 404s. A full `analyze` requires D1 + network
  * and is slow, so the AnalysisResult field-set parity is exercised through the
  * deterministic cache-first path (identical seeded `domain_cache` row in both
- * DBs), not a live crawl.
+ * DBs), not a live crawl. The field contract itself is sourced from each
+ * runtime's exported ANALYSIS_FIELDS (derived from the object analyzeDomain
+ * returns), not copied here.
  *
  * ALLOWED DRIFT (documented, intentionally NOT sampled for status parity):
  *  1. /api/v1/alerts/changes      Worker-only endpoint (docs/ARCHITECTURE.md marks
@@ -107,18 +109,60 @@ const ERROR_SHAPE_PATHS = [
   ['GET', '/api/v1/system/stats', { 'x-api-key': 'sr_live_bogus_0000' }], // 401 {error, message}
 ];
 
-// Canonical AnalysisResult field set (workers/src/lib/prober.ts AnalysisResult).
-const CANONICAL_ANALYSIS_FIELDS = [
-  'domain', 'status', 'http_status', 'response_time_ms', 'tech_stack', 'tech_count',
-  'estimated_monthly_spend', 'budget_tier', 'total_cost_usd', 'budget_model',
-  'security_audit', 'server_header', 'analyzed_at', 'cached', 'data_age_ms',
-  'scanned_at', 'next_refresh_at',
-];
-
 const SEED_DOMAIN = 'contract-parity.example.com';
 
+// ------------------------------------------------------------------
+// AnalysisResult field contract (source of truth in each prober, not here)
+// ------------------------------------------------------------------
+// Each runtime exports ANALYSIS_FIELDS derived from the object its analyzeDomain
+// actually returns. Loading both keeps the field contract honest: a field added
+// to one runtime's result but not the other's fails the parity assertion below.
+
+// Express prober is CommonJS but boots lib/db.js on require, so point it at a
+// throwaway DB file for the duration of the load.
+let _expressAnalysisFields = null;
+function loadExpressAnalysisFields() {
+  if (_expressAnalysisFields) return _expressAnalysisFields;
+  const throwawayDb = path.join(os.tmpdir(), `stackradar-contract-prober-${process.pid}.db`);
+  const prevDbPath = process.env.DB_PATH;
+  process.env.DB_PATH = throwawayDb;
+  try {
+    _expressAnalysisFields = require(path.join(ROOT, 'lib', 'prober.js')).ANALYSIS_FIELDS;
+  } finally {
+    if (prevDbPath === undefined) delete process.env.DB_PATH;
+    else process.env.DB_PATH = prevDbPath;
+  }
+  for (const suffix of ['', '-wal', '-shm']) {
+    try { fs.unlinkSync(throwawayDb + suffix); } catch (e) {}
+  }
+  return _expressAnalysisFields;
+}
+
+// Worker prober is TypeScript (bundled for vitest, not importable by plain
+// Node), so transpile the real module with the workers-local esbuild and import
+// the result.
+let _workerAnalysisFields = null;
+async function loadWorkerAnalysisFields() {
+  if (_workerAnalysisFields) return _workerAnalysisFields;
+  const esbuild = require(path.join(WORKERS_DIR, 'node_modules', 'esbuild'));
+  const outfile = path.join(STATE_DIR, 'prober-bundle.mjs');
+  await esbuild.build({
+    entryPoints: [path.join(WORKERS_DIR, 'src', 'lib', 'prober.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node20',
+    outfile,
+    logLevel: 'silent',
+  });
+  const { pathToFileURL } = require('url');
+  _workerAnalysisFields = (await import(pathToFileURL(outfile).href)).ANALYSIS_FIELDS;
+  return _workerAnalysisFields;
+}
+
 // The exact cache blob seeded into BOTH runtimes so the analyze path is
-// exercised network-free through the deterministic cache-first branch.
+// exercised network-free through the deterministic cache-first branch. Its key
+// set must match the exported ANALYSIS_FIELDS (asserted in the field test).
 function buildSeedAnalysis() {
   const scannedAt = '2026-08-12T00:00:00.000Z';
   return {
@@ -200,8 +244,9 @@ async function bootWrangler() {
 
   const seedPath = path.join(STATE_DIR, 'seed.sql');
   const blob = JSON.stringify(buildSeedAnalysis()).replace(/'/g, "''");
+  const expiresAt = new Date(Date.now() + 86400_000).toISOString();
   fs.writeFileSync(seedPath,
-    `INSERT OR REPLACE INTO domain_cache (domain, data, updated_at, expires_at) VALUES ('${SEED_DOMAIN}', '${blob}', '2026-08-12T00:00:00.000Z', '2027-08-12T00:00:00.000Z');\n`);
+    `INSERT OR REPLACE INTO domain_cache (domain, data, updated_at, expires_at) VALUES ('${SEED_DOMAIN}', '${blob}', '2026-08-12T00:00:00.000Z', '${expiresAt}');\n`);
   runCommand('wrangler d1 execute seed',
     WRANGLER_BIN, ['d1', 'execute', 'stackradar-db', '--local', '--persist-to', STATE_DIR, '--file', seedPath],
     { cwd: WORKERS_DIR, timeout: 120000 });
@@ -242,19 +287,33 @@ function seedExpressCache() {
   const conn = new Database(TEST_DB);
   try {
     conn.prepare('INSERT OR REPLACE INTO domain_cache (domain, data, updated_at, expires_at) VALUES (?, ?, ?, ?)')
-      .run(SEED_DOMAIN, JSON.stringify(buildSeedAnalysis()), '2026-08-12T00:00:00.000Z', '2027-08-12T00:00:00.000Z');
+      .run(SEED_DOMAIN, JSON.stringify(buildSeedAnalysis()), '2026-08-12T00:00:00.000Z', new Date(Date.now() + 86400_000).toISOString());
   } finally {
     conn.close();
   }
 }
 
+// Stop a spawned child and wait for its exit event, escalating to SIGKILL after
+// a short grace period so a hung process cannot leak or hold the port forever.
+function stopProcess(proc, label) {
+  return new Promise((resolve) => {
+    if (!proc) return resolve();
+    let settled = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    if (proc.exitCode !== null || proc.signalCode !== null) return done();
+    proc.once('exit', done);
+    proc.once('error', done);
+    try { proc.kill('SIGTERM'); } catch (e) { return done(); }
+    setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch (e) {}
+      setTimeout(done, 300);
+    }, 3000);
+  });
+}
+
 async function cleanup() {
-  for (const [label, proc] of [['wrangler', wranglerProc], ['express', expressProc]]) {
-    if (proc) {
-      try { proc.kill('SIGTERM'); } catch (e) {}
-    }
-  }
-  await sleep(800);
+  await stopProcess(wranglerProc, 'wrangler');
+  await stopProcess(expressProc, 'express');
   for (const suffix of ['', '-wal', '-shm']) {
     try { fs.unlinkSync(TEST_DB + suffix); } catch (e) {}
   }
@@ -296,6 +355,25 @@ async function main() {
     });
 
     await test('both runtimes expose the same AnalysisResult field set', async () => {
+      // (a) Source-of-truth field contracts match. Each runtime's ANALYSIS_FIELDS
+      // is derived from the object its analyzeDomain actually emits, so a field
+      // added in one runtime and not the other fails here.
+      const exprFields = [...loadExpressAnalysisFields()].sort();
+      const workerFields = [...(await loadWorkerAnalysisFields())].sort();
+      assert.deepStrictEqual(
+        exprFields, workerFields,
+        `ANALYSIS_FIELDS drift between runtimes\n  Express: ${exprFields.join(',')}\n  Worker:  ${workerFields.join(',')}`
+      );
+
+      // (b) The seeded cache blob (source of the network-free analyze below)
+      // carries exactly the exported field contract, so the blob cannot silently
+      // diverge from the probers either.
+      const seedKeys = Object.keys(buildSeedAnalysis()).sort();
+      assert.deepStrictEqual(seedKeys, exprFields, 'seeded blob keys do not match Express ANALYSIS_FIELDS');
+      assert.deepStrictEqual(seedKeys, workerFields, 'seeded blob keys do not match Worker ANALYSIS_FIELDS');
+
+      // (c) Live responses agree end-to-end: both return the contract fields
+      // plus the cache artifact `updated_at` that getCachedDomain appends.
       const body = JSON.stringify({ domain: SEED_DOMAIN });
       const [a, b] = await Promise.all([
         fetch(`${EXPRESS_URL}/api/v1/analyze`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }),
@@ -305,16 +383,14 @@ async function main() {
       assert.strictEqual(b.status, 200, `Worker analyze returned ${b.status}`);
       const ja = await a.json();
       const jb = await b.json();
-      const keys = (o) => Object.keys(o).sort();
-      const fa = keys(ja.data);
-      const fb = keys(jb.data);
+      const expectedLive = [...exprFields, 'updated_at'].sort();
+      const fa = Object.keys(ja.data).sort();
+      const fb = Object.keys(jb.data).sort();
       assert.deepStrictEqual(fa, fb, `AnalysisResult field set mismatch\n  Express: ${fa.join(',')}\n  Worker:  ${fb.join(',')}`);
-      for (const k of CANONICAL_ANALYSIS_FIELDS) {
-        assert.ok(fa.includes(k), `Express AnalysisResult missing canonical field: ${k}`);
-        assert.ok(fb.includes(k), `Worker AnalysisResult missing canonical field: ${k}`);
-      }
-      assert.deepStrictEqual(keys(ja.data.budget_model), keys(jb.data.budget_model), 'budget_model field set mismatch');
-      assert.deepStrictEqual(keys(ja.data.security_audit), keys(jb.data.security_audit), 'security_audit field set mismatch');
+      assert.deepStrictEqual(fa, expectedLive, `Express live AnalysisResult fields differ from contract: ${fa.join(',')}`);
+      assert.deepStrictEqual(fb, expectedLive, `Worker live AnalysisResult fields differ from contract: ${fb.join(',')}`);
+      assert.deepStrictEqual(Object.keys(ja.data.budget_model).sort(), Object.keys(jb.data.budget_model).sort(), 'budget_model field set mismatch');
+      assert.deepStrictEqual(Object.keys(ja.data.security_audit).sort(), Object.keys(jb.data.security_audit).sort(), 'security_audit field set mismatch');
     });
   } finally {
     await cleanup();
