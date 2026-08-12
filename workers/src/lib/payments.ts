@@ -103,9 +103,10 @@ function readWebhookSecret(provider: "stripe" | "lemonsqueezy"): string | undefi
  * Verify a Stripe or LemonSqueezy webhook signature against the raw body.
  * Stripe: `t=<ts>,v1=<hex>` where the HMAC-SHA256 is computed over
  * `${timestamp}.${rawBody}`. LemonSqueezy: raw hex HMAC-SHA256 of the body.
- * Returns true when the secret is unconfigured (test mode) — backward
- * compatible with the pre-verification behavior. When a secret is
- * configured, a missing or mismatching signature header is rejected.
+ * Fail closed: test mode (returns true) applies only when NO webhook secrets
+ * are configured at all. If any secret is configured (explicitly or via the
+ * process env), a missing header, a mismatching HMAC, or a request for a
+ * provider whose secret is not configured is rejected.
  */
 export async function verifyWebhookSignature(
   rawBody: string,
@@ -113,15 +114,33 @@ export async function verifyWebhookSignature(
   sigHeader: string | null,
   secret?: string
 ): Promise<boolean> {
-  const resolved = secret ?? readWebhookSecret(provider);
-  if (!resolved) return true; // test mode: secret unconfigured -> backward compatible
-  if (!sigHeader) return false; // secret configured but signature header absent -> reject
+  if (secret === undefined) {
+    const stripeSecret = readWebhookSecret("stripe");
+    const lsSecret = readWebhookSecret("lemonsqueezy");
+    if (!stripeSecret && !lsSecret) return true; // test mode: no secrets configured
+    const resolved = provider === "stripe" ? stripeSecret : lsSecret;
+    return verifySignatureForProvider(rawBody, provider, sigHeader, resolved);
+  }
+  return verifySignatureForProvider(rawBody, provider, sigHeader, secret);
+}
+
+/**
+ * Fail-closed signature check against a resolved secret: a missing secret or
+ * signature header (or a mismatching HMAC) is rejected.
+ */
+async function verifySignatureForProvider(
+  rawBody: string,
+  provider: "stripe" | "lemonsqueezy",
+  sigHeader: string | null,
+  secret: string | undefined
+): Promise<boolean> {
+  if (!secret || !sigHeader) return false;
   if (provider === "stripe") {
     const match = /t=(\d+),v1=([a-f0-9]+)/.exec(sigHeader);
     if (!match) return false;
-    return constantTimeEqual(await hmacSha256Hex(resolved, `${match[1]}.${rawBody}`), match[2]);
+    return constantTimeEqual(await hmacSha256Hex(secret, `${match[1]}.${rawBody}`), match[2]);
   }
-  return verifyLemonSqueezySignature(rawBody, sigHeader, resolved);
+  return verifyLemonSqueezySignature(rawBody, sigHeader, secret);
 }
 
 /**

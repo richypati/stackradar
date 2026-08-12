@@ -603,6 +603,65 @@ async function testWebhookSignatures() {
 }
 
 // ------------------------------------------------------------------
+// 12c. Webhook fail-closed under single-secret config
+// Only STRIPE_WEBHOOK_SECRET is set on the spawned server: any request
+// that isn't a valid Stripe-signed webhook must be rejected with 401.
+// ------------------------------------------------------------------
+async function testWebhookSingleSecret() {
+  console.log('\n▶ 12c. Webhook fail-closed under single-secret config (/api/webhooks/checkout)');
+  const STRIPE_SECRET = 'whsec_only_stripe';
+  const prevStripe = process.env.STRIPE_WEBHOOK_SECRET;
+  const prevLs = process.env.LS_WEBHOOK_SECRET;
+
+  await stopServer();
+  delete process.env.LS_WEBHOOK_SECRET;
+  process.env.STRIPE_WEBHOOK_SECRET = STRIPE_SECRET;
+  await startServer();
+  try {
+    await test('rejects a header-less webhook POST (401, no key minted)', async () => {
+      const before = await (await fetch(`${BASE_URL}/api/v1/system/stats`)).json();
+      const totalBefore = before.data.totalKeys;
+      const res = await jpost('/api/webhooks/checkout', { customer_email: 'spoof@webhook.io', plan_tier: 'pro' });
+      assert.strictEqual(res.status, 401);
+      const json = await res.json();
+      assert.strictEqual(json.error, 'Invalid signature');
+      const after = await (await fetch(`${BASE_URL}/api/v1/system/stats`)).json();
+      assert.strictEqual(after.data.totalKeys, totalBefore, 'no key should be minted');
+    });
+
+    await test('rejects a LemonSqueezy-style request when only Stripe is configured (401)', async () => {
+      const res = await jpost('/api/webhooks/checkout', {
+        event_name: 'order_created',
+        data: { attributes: { user_email: 'ls@webhook.io' } },
+        meta: {}
+      }, { 'x-signature': 'deadbeef' });
+      assert.strictEqual(res.status, 401);
+    });
+
+    await test('accepts a valid Stripe webhook under single-secret config (200 + key)', async () => {
+      const body = JSON.stringify({ customer_email: 'stripe-only@webhook.io', plan_tier: 'pro' });
+      const t = String(Date.now());
+      const sig = hmacSha256Hex(STRIPE_SECRET, `${t}.${body}`);
+      const res = await fetch(`${BASE_URL}/api/webhooks/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'stripe-signature': `t=${t},v1=${sig}` },
+        body
+      });
+      assert.strictEqual(res.status, 200);
+      const json = await res.json();
+      assert.strictEqual(json.success, true);
+      assert.strictEqual(json.tier, 'pro');
+      assert.ok(json.key_provisioned.startsWith('sr_live_'));
+    });
+  } finally {
+    await stopServer();
+    if (prevStripe === undefined) delete process.env.STRIPE_WEBHOOK_SECRET; else process.env.STRIPE_WEBHOOK_SECRET = prevStripe;
+    if (prevLs === undefined) delete process.env.LS_WEBHOOK_SECRET; else process.env.LS_WEBHOOK_SECRET = prevLs;
+    await startServer();
+  }
+}
+
+// ------------------------------------------------------------------
 // 13. SEO SSR endpoints
 // ------------------------------------------------------------------
 async function testSeoEndpoints() {
@@ -694,6 +753,7 @@ async function main() {
     await testCheckout();
     await testPaymentWebhooks();
     await testWebhookSignatures();
+    await testWebhookSingleSecret();
     await testSeoEndpoints();
     await testRateLimit();
   } finally {

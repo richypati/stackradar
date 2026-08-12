@@ -468,13 +468,17 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
   if (pathname === "/api/webhooks/checkout") {
     if (method !== "POST") return notFound(request);
     const rawBody = await request.text();
-    const stripeSig = request.headers.get("stripe-signature");
-    const lsSig = request.headers.get("x-signature");
-    const sigHeader = stripeSig || lsSig;
-    const provider: "stripe" | "lemonsqueezy" = stripeSig ? "stripe" : "lemonsqueezy";
-    const secret = provider === "stripe" ? env.STRIPE_WEBHOOK_SECRET : env.LS_WEBHOOK_SECRET;
-    if (!(await verifyWebhookSignature(rawBody, provider, sigHeader, secret))) {
-      return jsonResponse(401, { error: "Invalid signature" });
+    const stripeSecret = env.STRIPE_WEBHOOK_SECRET;
+    const lsSecret = env.LS_WEBHOOK_SECRET;
+    if (stripeSecret || lsSecret) {
+      const stripeSig = request.headers.get("stripe-signature");
+      const lsSig = request.headers.get("x-signature");
+      const sigHeader = stripeSig || lsSig;
+      const provider: "stripe" | "lemonsqueezy" = stripeSig ? "stripe" : "lemonsqueezy";
+      const secret = provider === "stripe" ? stripeSecret : lsSecret;
+      if (!secret || !sigHeader || !(await verifyWebhookSignature(rawBody, provider, sigHeader, secret))) {
+        return jsonResponse(401, { error: "Invalid signature" });
+      }
     }
     let body: JsonObject = {};
     try {

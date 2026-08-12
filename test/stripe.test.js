@@ -230,6 +230,23 @@ async function testWebhookSignature() {
     assert.strictEqual(verifyWebhookSignature(body, 'stripe', 't=1,v1=deadbeef'), true);
     assert.strictEqual(verifyWebhookSignature(body, 'lemonsqueezy', null), true);
   });
+
+  await test('fails closed when only the Stripe secret is configured', () => {
+    delete process.env.LS_WEBHOOK_SECRET;
+    process.env.STRIPE_WEBHOOK_SECRET = 'whsec_only';
+    try {
+      // Header-less request must not fall into test mode.
+      assert.strictEqual(verifyWebhookSignature(body, 'lemonsqueezy', null), false);
+      // A LemonSqueezy-style request (provider whose secret is unset) is rejected.
+      assert.strictEqual(verifyWebhookSignature(body, 'lemonsqueezy', 'deadbeef'), false);
+      // A valid Stripe signature is still accepted.
+      const t = '1723400000';
+      const sig = hmacSha256Hex('whsec_only', `${t}.${body}`);
+      assert.strictEqual(verifyWebhookSignature(body, 'stripe', `t=${t},v1=${sig}`), true);
+    } finally {
+      delete process.env.STRIPE_WEBHOOK_SECRET;
+    }
+  });
 }
 
 async function main() {

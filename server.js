@@ -349,12 +349,17 @@ app.post('/api/v1/checkout/session', async (req, res) => {
 // Automated Payment Webhook Handler (Stripe / LemonSqueezy)
 app.post('/api/webhooks/checkout', (req, res) => {
   const rawBody = req.rawBody || (req.body ? JSON.stringify(req.body) : '');
-  const stripeSig = req.headers['stripe-signature'];
-  const lsSig = req.headers['x-signature'];
-  const sigHeader = stripeSig || lsSig || null;
-  const provider = stripeSig ? 'stripe' : 'lemonsqueezy';
-  if (!verifyWebhookSignature(rawBody, provider, sigHeader)) {
-    return res.status(401).json({ error: 'Invalid signature' });
+  const stripeSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  const lsSecret = process.env.LS_WEBHOOK_SECRET;
+  if (stripeSecret || lsSecret) {
+    const stripeSig = req.headers['stripe-signature'];
+    const lsSig = req.headers['x-signature'];
+    const sigHeader = stripeSig || lsSig || null;
+    const provider = stripeSig ? 'stripe' : 'lemonsqueezy';
+    const secret = provider === 'stripe' ? stripeSecret : lsSecret;
+    if (!secret || !sigHeader || !verifyWebhookSignature(rawBody, provider, sigHeader, secret)) {
+      return res.status(401).json({ error: 'Invalid signature' });
+    }
   }
   const { event_name, data, customer_email, meta, plan_tier } = req.body;
   const email = (data && data.attributes && data.attributes.user_email) || customer_email || (meta && meta.customer_email) || 'customer@example.com';
