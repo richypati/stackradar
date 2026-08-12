@@ -30,6 +30,7 @@ const { SIGNATURES, matchSignatures } = require('../lib/signatures');
 const { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity, computeBudgetModel } = require('../lib/prober');
 const prober = require('../lib/prober');
 const { runMaintenanceCycle, runScheduledExport } = require('../lib/monitor');
+const mailer = require('../lib/mailer');
 
 let passed = 0;
 let failed = 0;
@@ -576,6 +577,109 @@ async function testMonitor() {
 }
 
 // ------------------------------------------------------------------
+// lib/mailer.js — pluggable mailer (console default, provider-ready)
+// ------------------------------------------------------------------
+async function testMailer() {
+  console.log('\n▶ lib/mailer.js: pluggable mailer (console default, provider-ready)');
+
+  await test('console provider logs the message and returns sent:true', async () => {
+    const logged = [];
+    const originalLog = console.log;
+    console.log = (...args) => { logged.push(args.join(' ')); };
+    try {
+      const result = await mailer.sendMail({ MAILER: 'console' }, { to: 'dev@stackradar.io', subject: 'Hello', text: 'Body text' });
+      assert.deepStrictEqual(result, { sent: true, provider: 'console' });
+      assert.ok(logged.some(l => l.includes('dev@stackradar.io')), 'console output should include the recipient');
+      assert.ok(logged.some(l => l.includes('Body text')), 'console output should include the body text');
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
+  await test('defaults to console provider when MAILER is unset', async () => {
+    const originalLog = console.log;
+    console.log = () => {};
+    try {
+      const result = await mailer.sendMail({}, { to: 'dev@stackradar.io', subject: 'Hello', text: 'Body' });
+      assert.deepStrictEqual(result, { sent: true, provider: 'console' });
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
+  await test('resend without a key returns unconfigured without throwing', async () => {
+    const result = await mailer.sendMail({ MAILER: 'resend' }, { to: 'dev@stackradar.io', subject: 'Hello', text: 'Body' });
+    assert.deepStrictEqual(result, { sent: false, provider: 'unconfigured' });
+  });
+
+  await test('resend with a key POSTs to the API and returns sent:true on 2xx', async () => {
+    const captured = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      captured.push({ url, init });
+      return { ok: true, status: 200 };
+    };
+    try {
+      const result = await mailer.sendMail(
+        { MAILER: 'resend', RESEND_API_KEY: 're_test', MAILER_FROM: 'StackRadar <no-reply@stackradar.io>' },
+        { to: 'dev@stackradar.io', subject: 'Hello', text: 'Body', html: '<p>Body</p>' },
+      );
+      assert.deepStrictEqual(result, { sent: true, provider: 'resend' });
+      assert.strictEqual(captured.length, 1);
+      assert.strictEqual(captured[0].url, 'https://api.resend.com/emails');
+      assert.strictEqual(captured[0].init.method, 'POST');
+      assert.strictEqual(captured[0].init.headers.Authorization, 'Bearer re_test');
+      assert.deepStrictEqual(JSON.parse(captured[0].init.body), {
+        from: 'StackRadar <no-reply@stackradar.io>',
+        to: 'dev@stackradar.io',
+        subject: 'Hello',
+        text: 'Body',
+        html: '<p>Body</p>',
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test('resend failure returns sent:false without throwing', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 500 });
+    try {
+      const result = await mailer.sendMail({ MAILER: 'resend', RESEND_API_KEY: 're_test' }, { to: 'dev@stackradar.io', subject: 'Hello', text: 'Body' });
+      assert.deepStrictEqual(result, { sent: false, provider: 'resend' });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await test('sendVerificationEmail builds the /verify?token= link with the origin', async () => {
+    const logged = [];
+    const originalLog = console.log;
+    console.log = (...args) => { logged.push(args.join(' ')); };
+    try {
+      const result = await mailer.sendVerificationEmail({ MAILER: 'console' }, { to: 'dev@stackradar.io', token: 'verify-token-123', origin: 'https://stackradar.io' });
+      assert.deepStrictEqual(result, { sent: true, provider: 'console' });
+      assert.ok(logged.some(l => l.includes('https://stackradar.io/verify?token=verify-token-123')), 'verification email should include the verify link');
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
+  await test('sendPasswordResetEmail builds the /reset?token= link with the origin', async () => {
+    const logged = [];
+    const originalLog = console.log;
+    console.log = (...args) => { logged.push(args.join(' ')); };
+    try {
+      const result = await mailer.sendPasswordResetEmail({ MAILER: 'console' }, { to: 'dev@stackradar.io', token: 'reset-token-456', origin: 'https://stackradar.io' });
+      assert.deepStrictEqual(result, { sent: true, provider: 'console' });
+      assert.ok(logged.some(l => l.includes('https://stackradar.io/reset?token=reset-token-456')), 'reset email should include the reset link');
+    } finally {
+      console.log = originalLog;
+    }
+  });
+}
+
+// ------------------------------------------------------------------
 async function main() {
   console.log('=======================================================');
   console.log('🧪 StackRadar Library Unit Test Suite');
@@ -588,6 +692,7 @@ async function main() {
   await testSignatures();
   await testProber();
   await testMonitor();
+  await testMailer();
 
   console.log('\n=======================================================');
   console.log('📊 FINAL SUMMARY');

@@ -16,6 +16,11 @@ binding = "ASSETS"
 
 [vars]
 ENVIRONMENT = "production"
+# Email delivery. MAILER=console logs messages to stdout (dev/test default);
+# set MAILER=resend + RESEND_API_KEY (via: wrangler secret put RESEND_API_KEY)
+# to deliver through the Resend API.
+MAILER = "console"
+MAILER_FROM = "StackRadar <no-reply@stackradar.io>"
 # Scheduled JSONL warehouse export. Keep EXPORT_DEST_URL empty to disable.
 # Set the bearer credential with: wrangler secret put EXPORT_TOKEN
 EXPORT_DEST_URL = ""
