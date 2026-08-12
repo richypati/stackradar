@@ -218,7 +218,7 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
     const cached = await getCachedDomain(env, domain);
     if (cached) {
       const scanned = new Date(cached.updated_at as string).getTime();
-      const age = Date.now() - scanned;
+      const age = Math.max(0, Date.now() - scanned);
       return {
         ...(cached as unknown as AnalysisResult), cached: true,
         data_age_ms: age,

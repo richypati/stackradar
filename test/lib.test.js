@@ -27,6 +27,7 @@ const seo = require('../lib/seo');
 const payments = require('../lib/payments');
 const { SIGNATURES, matchSignatures } = require('../lib/signatures');
 const { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity, computeBudgetModel } = require('../lib/prober');
+const prober = require('../lib/prober');
 const { runMaintenanceCycle } = require('../lib/monitor');
 
 let passed = 0;
@@ -101,6 +102,14 @@ async function testDb() {
 
     db.cacheDomain('cached.example.com', { domain: 'cached.example.com', tech_count: 9 }, 3600);
     assert.strictEqual(db.getCachedDomain('cached.example.com').tech_count, 9, 'upsert should overwrite');
+  });
+
+  await test('getCachedDomain exposes updated_at on cached rows', () => {
+    db.cacheDomain('provenance.example.com', { domain: 'provenance.example.com', tech_count: 4 }, 3600);
+    const hit = db.getCachedDomain('provenance.example.com');
+    assert.ok(hit, 'cache should return the row');
+    assert.strictEqual(typeof hit.updated_at, 'string', 'updated_at should be a string');
+    assert.ok(!Number.isNaN(new Date(hit.updated_at).getTime()), 'updated_at should parse to a valid Date');
   });
 
   await test('expired cache entries are ignored and purged by cleanExpiredCache', () => {
@@ -416,6 +425,17 @@ async function testProber() {
     await assert.rejects(analyzeDomain(''), /Invalid domain input/);
     await assert.rejects(analyzeDomain('not a real domain'), /Invalid domain input/);
     await assert.rejects(analyzeDomain('127.0.0.1'), /Invalid domain input/);
+  });
+
+  await test('cached analyzeDomain result exposes data_age_ms, scanned_at and next_refresh_at', async () => {
+    db.cacheDomain('provenance.example.com', { domain: 'provenance.example.com', status: 'online', http_status: 200, response_time_ms: 50, tech_stack: [], tech_count: 0 }, 3600);
+    const result = await prober.analyzeDomain('provenance.example.com');
+    assert.strictEqual(result.cached, true, 'should be served from cache');
+    assert.ok(Number.isFinite(result.data_age_ms), 'data_age_ms should be numeric');
+    assert.ok(result.data_age_ms >= 0, 'data_age_ms should be non-negative');
+    assert.ok(typeof result.scanned_at === 'string' && !Number.isNaN(new Date(result.scanned_at).getTime()), 'scanned_at should be ISO');
+    assert.ok(typeof result.next_refresh_at === 'string' && !Number.isNaN(new Date(result.next_refresh_at).getTime()), 'next_refresh_at should be ISO');
+    assert.ok(new Date(result.next_refresh_at) > new Date(result.scanned_at), 'next_refresh_at should be after scanned_at');
   });
 }
 
