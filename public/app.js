@@ -40,6 +40,10 @@ function initOrgManagement() {
   // on /dashboard.html?session_id=... and must not be bounced by a 401 fetch.
   if (new URLSearchParams(window.location.search).has('session_id')) return;
 
+  // Single delegated listener — the container survives innerHTML re-renders,
+  // so buttons never accumulate duplicate handlers across loads.
+  list.addEventListener('click', handleOrgListClick);
+
   const createForm = document.getElementById('org-create-form');
   if (createForm) createForm.addEventListener('submit', createOrgSubmit);
   const inviteForm = document.getElementById('org-invite-form');
@@ -65,7 +69,6 @@ async function loadOrgs() {
       list.innerHTML = '<div style="color: var(--text-dim); padding: 0.5rem 0;">No organizations yet — create one above.</div>';
     } else {
       list.innerHTML = rows.map(renderOrgRow).join('');
-      bindOrgRowEvents();
     }
   } catch (err) {
     if (err && err.message === 'Session expired') return;
@@ -92,13 +95,19 @@ function renderOrgRow(org) {
     </div>`;
 }
 
-function bindOrgRowEvents() {
-  document.querySelectorAll('[data-activate-org]').forEach(btn => {
-    btn.addEventListener('click', () => activateOrg(Number(btn.dataset.activateOrg), btn));
-  });
-  document.querySelectorAll('[data-toggle-org]').forEach(btn => {
-    btn.addEventListener('click', () => toggleOrgDetails(Number(btn.dataset.toggleOrg), btn));
-  });
+function handleOrgListClick(e) {
+  const activateBtn = e.target.closest('[data-activate-org]');
+  if (activateBtn) {
+    activateOrg(Number(activateBtn.dataset.activateOrg), activateBtn);
+    return;
+  }
+  const toggleBtn = e.target.closest('[data-toggle-org]');
+  if (toggleBtn) {
+    toggleOrgDetails(Number(toggleBtn.dataset.toggleOrg), toggleBtn);
+  }
+}
+
+function markActiveOrgRows() {
   document.querySelectorAll('[data-activate-org]').forEach(btn => {
     const tag = document.getElementById(`active-tag-${btn.dataset.activateOrg}`);
     if (tag) tag.style.display = String(activeOrgId) === btn.dataset.activateOrg ? 'inline' : 'none';
@@ -144,9 +153,13 @@ async function toggleOrgDetails(orgId, btn) {
       orgFetch(`/api/v1/orgs/${orgId}/members`),
       orgFetch(`/api/v1/orgs/${orgId}/keys`)
     ]);
-    const members = await membersRes.json().catch(() => null);
-    const keys = await keysRes.json().catch(() => null);
-    panel.innerHTML = renderOrgDetails(orgId, members, keys);
+    if (membersRes.ok && keysRes.ok) {
+      const members = await membersRes.json().catch(() => null);
+      const keys = await keysRes.json().catch(() => null);
+      panel.innerHTML = renderOrgDetails(members, keys);
+    } else {
+      panel.innerHTML = '<div style="color: var(--danger); font-size: 0.85rem;">Failed to load org details.</div>';
+    }
   } catch (err) {
     if (!err || err.message !== 'Session expired') {
       panel.innerHTML = '<div style="color: var(--danger); font-size: 0.85rem;">Failed to load org details.</div>';
@@ -156,7 +169,7 @@ async function toggleOrgDetails(orgId, btn) {
   }
 }
 
-function renderOrgDetails(orgId, members, keys) {
+function renderOrgDetails(members, keys) {
   const membersList = Array.isArray(members) && members.length > 0
     ? members.map(m => `
         <div class="flex-between align-center" style="padding: 0.4rem 0; border-bottom: 1px solid var(--border-color);">
@@ -197,9 +210,11 @@ async function refreshActiveOrgDetails() {
       orgFetch(`/api/v1/orgs/${activeOrgId}/members`),
       orgFetch(`/api/v1/orgs/${activeOrgId}/keys`)
     ]);
-    const members = await membersRes.json().catch(() => null);
-    const keys = await keysRes.json().catch(() => null);
-    panel.innerHTML = renderOrgDetails(activeOrgId, members, keys);
+    if (membersRes.ok && keysRes.ok) {
+      const members = await membersRes.json().catch(() => null);
+      const keys = await keysRes.json().catch(() => null);
+      panel.innerHTML = renderOrgDetails(members, keys);
+    }
   } catch (err) {
     // Session expiry handled by the 401 bounce; ignore anything else here.
   }
@@ -225,7 +240,7 @@ async function loadActiveOrgIndicator() {
       badge.textContent = '';
       if (note) note.style.display = 'block';
     }
-    bindOrgRowEvents();
+    markActiveOrgRows();
     renderInvitePanel();
   } catch (err) {
     if (err && err.message === 'Session expired') return;
@@ -372,7 +387,7 @@ function initHeroScanner() {
       if (json.success) {
         renderScanResults(json.data, resultsContainer);
       } else {
-        resultsContainer.innerHTML = `<div class="card" style="border-color: var(--danger);"><p style="color: var(--danger);">Error: ${json.message}</p></div>`;
+        resultsContainer.innerHTML = `<div class="card" style="border-color: var(--danger);"><p style="color: var(--danger);">Error: ${escHtml(json.message)}</p></div>`;
         resultsContainer.classList.add('active');
       }
     } catch (err) {
@@ -386,8 +401,10 @@ function initHeroScanner() {
 }
 
 function renderScanResults(data, container) {
+  const status = String(data.status || '');
+  const domain = String(data.domain || '');
   const techBadges = data.tech_stack.length > 0
-    ? data.tech_stack.map(t => `<span class="tech-tag"><span class="tech-icon">⚡</span> ${t.name} <small>(${t.category})</small></span>`).join('')
+    ? data.tech_stack.map(t => `<span class="tech-tag"><span class="tech-icon">⚡</span> ${escHtml(t.name)} <small>(${escHtml(t.category)})</small></span>`).join('')
     : '<div style="color: var(--text-dim);">No public client-side framework detected or headers hidden.</div>';
 
   const spendText = data.estimated_monthly_spend || '$0 / mo';
@@ -396,29 +413,29 @@ function renderScanResults(data, container) {
   container.innerHTML = `
     <div class="flex-between align-center" style="margin-bottom: 1.2rem;">
       <div>
-        <span class="status-badge ${data.status}">${data.status.toUpperCase()}</span>
-        <h2 style="display: inline-block; margin-left: 0.6rem; vertical-align: middle;">${data.domain}</h2>
-        <p style="margin-top: 0.3rem;">Response Latency: <strong>${data.response_time_ms}ms</strong> • Server: <code>${data.server_header}</code></p>
+        <span class="status-badge ${escHtml(status)}">${escHtml(status.toUpperCase())}</span>
+        <h2 style="display: inline-block; margin-left: 0.6rem; vertical-align: middle;">${escHtml(domain)}</h2>
+        <p style="margin-top: 0.3rem;">Response Latency: <strong>${escHtml(data.response_time_ms)}ms</strong> • Server: <code>${escHtml(data.server_header)}</code></p>
       </div>
       <div style="display: flex; gap: 1rem; align-items: center;">
         <div style="background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.3); padding: 0.6rem 1rem; border-radius: 8px; text-align: right;">
-          <div style="font-size: 1.2rem; font-weight: 800; color: #a78bfa;">${spendText}</div>
-          <div style="font-size: 0.75rem; color: var(--text-dim);">${spendTier}</div>
+          <div style="font-size: 1.2rem; font-weight: 800; color: #a78bfa;">${escHtml(spendText)}</div>
+          <div style="font-size: 0.75rem; color: var(--text-dim);">${escHtml(spendTier)}</div>
         </div>
-        <div class="grade-box grade-${data.security_audit.grade.toLowerCase().replace('+', '-plus')}">
-          <div class="grade-letter">${data.security_audit.grade}</div>
-          <div class="grade-label">Header Check (${data.security_audit.score}/100)</div>
+        <div class="grade-box grade-${escHtml(data.security_audit.grade.toLowerCase().replace('+', '-plus'))}">
+          <div class="grade-letter">${escHtml(data.security_audit.grade)}</div>
+          <div class="grade-label">Header Check (${escHtml(data.security_audit.score)}/100)</div>
         </div>
       </div>
     </div>
 
     <div style="margin-bottom: 1.2rem;">
-      <h4 style="margin-bottom: 0.6rem;">Detected Technology Stack (${data.tech_count})</h4>
+      <h4 style="margin-bottom: 0.6rem;">Detected Technology Stack (${escHtml(data.tech_count)})</h4>
       <div class="tech-grid">${techBadges}</div>
     </div>
 
     <div style="margin-top: 1.5rem; text-align: right;">
-      <a href="/report/${data.domain}" class="btn btn-secondary btn-sm" target="_blank">View Full SEO Report Page →</a>
+      <a href="/report/${escHtml(domain)}" class="btn btn-secondary btn-sm" target="_blank">View Full SEO Report Page →</a>
     </div>
   `;
 
@@ -512,7 +529,12 @@ function showToast(message, type = 'success') {
   const container = document.getElementById('toast-container') || document.body;
   const toast = document.createElement('div');
   toast.className = `toast-item ${type}`;
-  toast.innerHTML = `<span>${type === 'success' ? '⚡' : '⚠️'}</span> <span>${message}</span>`;
+  const icon = document.createElement('span');
+  icon.textContent = type === 'success' ? '⚡' : '⚠️';
+  const text = document.createElement('span');
+  text.textContent = message;
+  toast.appendChild(icon);
+  toast.appendChild(text);
   container.appendChild(toast);
 
   setTimeout(() => {

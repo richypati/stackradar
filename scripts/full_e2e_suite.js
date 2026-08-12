@@ -313,6 +313,46 @@ async function stage7Dashboard(page) {
   await assert(orgRowText.includes('owner'), 7, 'Newly created org row should show the owner role badge');
   log('   ✓ Org created through the dashboard UI and listed with owner role');
 
+  // Members/Keys toggle: a single click must open the panel and keep it open
+  // (regression for duplicate click handlers that immediately re-closed it),
+  // and a second click must close it.
+  const orgId = await page.$eval('[data-toggle-org]', el => el.dataset.toggleOrg);
+  await page.click(`[data-toggle-org="${orgId}"]`);
+  await page.waitForFunction((id) => {
+    const panel = document.getElementById(`org-details-${id}`);
+    return panel && getComputedStyle(panel).display !== 'none';
+  }, { timeout: 15000 }, orgId);
+  await page.waitForFunction((id) => {
+    const panel = document.getElementById(`org-details-${id}`);
+    return panel && (panel.textContent || '').includes('Members');
+  }, { timeout: 15000 }, orgId);
+  const openDisplay = await page.$eval(`#org-details-${orgId}`, el => getComputedStyle(el).display);
+  await assert(openDisplay !== 'none', 7, 'Org details panel should stay open after a single toggle click');
+  await page.click(`[data-toggle-org="${orgId}"]`);
+  const closedDisplay = await page.$eval(`#org-details-${orgId}`, el => getComputedStyle(el).display);
+  await assert(closedDisplay === 'none', 7, 'A second toggle click should close the org details panel');
+  log('   ✓ Members/Keys toggle opens on one click and toggles cleanly (no double-bound handlers)');
+
+  // Toast messages must render as plain text: an <img onerror> payload in a
+  // message must not be parsed as HTML, must not create elements, and must not
+  // execute (stored-XSS regression for org names/emails flowing into toasts).
+  const toastCheck = await page.evaluate(() => {
+    const flag = '__stackradar_toast_xss';
+    window[flag] = 0;
+    const payload = `<img src=x onerror="window['${flag}']=1">`;
+    showToast(payload, 'success');
+    const container = document.getElementById('toast-container');
+    return {
+      triggered: window[flag],
+      textContent: container ? container.textContent : '',
+      imgCount: container ? container.querySelectorAll('img').length : -1
+    };
+  });
+  await assert(toastCheck.triggered === 0, 7, 'Toast XSS payload must not execute (onerror must not fire)');
+  await assert(toastCheck.imgCount === 0, 7, 'Toast must not create an <img> element from the message');
+  await assert(toastCheck.textContent.includes('<img src=x'), 7, 'Toast textContent should contain the literal payload string');
+  log('   ✓ Toast messages render as textContent, not HTML (no injected elements)');
+
   // A logged-out visitor is bounced to /?auth=1, which must open the login/signup modal.
   // The sr_session cookie is HttpOnly, so JS cannot delete it — sign out through
   // the real logout endpoint (revokes the session and clears the cookie) so the
