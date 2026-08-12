@@ -4,6 +4,16 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.4.2] - 2026-08-12 (Frontend XSS Sweep)
+
+### Security
+- **Escaped all API/attacker-influenced data rendered into the DOM** across the older inline pages — `alerts.html` (tracked-domain rows), `batch.html` (domain/status/spend/grade/server header/tech list), `radar.html` (domain, page path, visitor IP, enrichment company), and `popup.html` (tech names). Every value is HTML-escaped (and report links URL-encoded), closing reflected/stored XSS vectors in the logged-in dashboard pages.
+
+### Fixed
+- Radar E2E stage now genuinely reloads the feed (was a no-op selector).
+
+---
+
 ## [v6.4.1] - 2026-08-12 (Org UI, Visitor Identify Hardening)
 
 ### Added
