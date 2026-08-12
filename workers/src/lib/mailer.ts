@@ -4,6 +4,12 @@ export interface MailerEnv extends Env {
   MAILER?: string;
   MAILER_FROM?: string;
   RESEND_API_KEY?: string;
+  /**
+   * Dev-only escape hatch: when set to "1" the console mailer prints the full
+   * message body including raw ?token= links. Default (unset) redacts the token
+   * so the default production config never logs raw verification/reset tokens.
+   */
+  MAILER_SHOW_LINKS?: string;
 }
 
 export interface SendMailOptions {
@@ -20,6 +26,13 @@ export interface SendMailResult {
 
 const DEFAULT_FROM = "StackRadar <no-reply@stackradar.io>";
 const RESEND_URL = "https://api.resend.com/emails";
+
+// Replace the raw value of any `token=<hex>` (verification / password-reset
+// links, 32-byte hex) with a redacted placeholder so a console log never leaks
+// a raw token. Only an explicit `MAILER_SHOW_LINKS=1` prints the full body.
+function redactTokenLinks(text: string): string {
+  return text.replace(/\btoken=[0-9a-fA-F]{32,}(?![0-9a-fA-F])/g, "token=<redacted>");
+}
 
 async function sendResend(env: MailerEnv, opts: SendMailOptions): Promise<SendMailResult> {
   const key = env.RESEND_API_KEY;
@@ -54,6 +67,10 @@ async function sendResend(env: MailerEnv, opts: SendMailOptions): Promise<SendMa
  * `MAILER=resend` posts to the Resend API when `RESEND_API_KEY` is set, and
  * returns `{ sent: false, provider: "unconfigured" }` when the key is missing.
  * Never throws and never logs the message body or secrets on failure.
+ *
+ * The console provider redacts raw `token=<hex>` values from the logged body
+ * unless `MAILER_SHOW_LINKS=1` is set (explicit dev opt-in) — the default
+ * production config must never print a raw verification/reset token.
  */
 export async function sendMail(env: MailerEnv, opts: SendMailOptions): Promise<SendMailResult> {
   const provider = (env.MAILER || "console").toLowerCase();
@@ -64,7 +81,8 @@ export async function sendMail(env: MailerEnv, opts: SendMailOptions): Promise<S
     return { sent: false, provider: "unconfigured" };
   }
   const from = env.MAILER_FROM || DEFAULT_FROM;
-  console.log(`[mailer:console] From: ${from}\nTo: ${opts.to}\nSubject: ${opts.subject}\n\n${opts.text}`);
+  const body = env.MAILER_SHOW_LINKS === "1" ? opts.text : redactTokenLinks(opts.text);
+  console.log(`[mailer:console] From: ${from}\nTo: ${opts.to}\nSubject: ${opts.subject}\n\n${body}`);
   return { sent: true, provider: "console" };
 }
 

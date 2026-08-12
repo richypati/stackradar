@@ -70,7 +70,10 @@ async function startServer(extraEnv = {}) {
   serverStdout = '';
   serverProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(TEST_PORT), DB_PATH: TEST_DB, ...extraEnv },
+    // MAILER_SHOW_LINKS=1 is a test-harness opt-in: the suite extracts raw
+    // verification/reset tokens from the console mailer to drive the real
+    // flows. The default (production) config redacts them (tested separately).
+    env: { ...process.env, PORT: String(TEST_PORT), DB_PATH: TEST_DB, MAILER_SHOW_LINKS: '1', ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   serverProc.stdout.on('data', d => { serverStdout += String(d); });
@@ -255,6 +258,11 @@ async function testSystem() {
     assert.ok(verifyHtml.includes('id="verify-result"'), 'verify.html should include the verify-result container');
     assert.ok(verifyHtml.includes('/api/v1/auth/verify'), 'verify.html should call the verify endpoint');
     assert.ok(verifyHtml.includes('/dashboard.html'), 'verify.html should link to the dashboard');
+    assert.ok(verifyHtml.includes('/api/v1/auth/verify/resend'), 'verify.html should POST to the resend endpoint');
+    assert.ok(verifyHtml.includes('Request a new verification link'), 'verify.html should offer to request a fresh verification link');
+    assert.ok(verifyHtml.includes('resend-email'), 'verify.html should include a resend email input');
+    assert.ok(!verifyHtml.includes('innerHTML ='), 'verify.html must not use innerHTML (XSS hygiene)');
+    assert.ok(!verifyHtml.includes('Create a new account with the same email'), 'verify.html must drop the lockout copy that misleads users into a 409 signup');
 
     const resetHtml = await (await fetch(`${BASE_URL}/reset.html`)).text();
     assert.ok(resetHtml.includes('id="reset-form"'), 'reset.html should include the reset-form container');
@@ -991,6 +999,172 @@ async function testPasswordReset() {
 }
 
 // ------------------------------------------------------------------
+// 8e. Resend verification link (/api/v1/auth/verify/resend)
+// ------------------------------------------------------------------
+async function testVerifyResend() {
+  console.log('\n▶ 8e. Resend verification link (/api/v1/auth/verify/resend)');
+  const password = 'pw-12345678';
+
+  await test('resend always returns 200 + success for any email (no enumeration)', async () => {
+    for (const email of [`resend_unknown_${Date.now()}@nowhere.io`, `resend_known_${Date.now()}@test.io`]) {
+      const res = await jpost('/api/v1/auth/verify/resend', { email });
+      assert.strictEqual(res.status, 200, 'resend should always return 200');
+      const json = await res.json();
+      assert.strictEqual(json.success, true);
+      assert.ok(!JSON.stringify(json).includes('verify?token='), 'the raw token must never appear in a response');
+    }
+  });
+
+  await test('resend mints a fresh 24h token only for an existing unverified account', async () => {
+    const email = `resend_uv_${Date.now()}@test.io`;
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'UV' });
+    assert.strictEqual(signup.status, 201);
+
+    const before = serverStdout.length;
+    const res = await jpost('/api/v1/auth/verify/resend', { email });
+    assert.strictEqual(res.status, 200);
+    assert.ok(serverStdout.slice(before).includes(`To: ${email}`), 'an unverified account should get a fresh verification email');
+    const newToken = verificationTokenFor(email);
+    assert.match(newToken, /^[0-9a-f]{64}$/, 'the fresh token should be 64 hex chars');
+
+    const conn = new Database(TEST_DB);
+    const rows = conn.prepare('SELECT COUNT(*) as c FROM email_verifications ev JOIN users u ON u.id = ev.user_id WHERE u.email = ?').get(email);
+    conn.close();
+    assert.strictEqual(rows.c, 2, 'signup + resend should leave two verification rows');
+
+    const verify = await fetch(`${BASE_URL}/api/v1/auth/verify?token=${newToken}`);
+    assert.strictEqual(verify.status, 200, 'the fresh token should verify');
+  });
+
+  await test('resend is a no-op (still 200) for a verified account and an unknown email', async () => {
+    const email = `resend_ver_${Date.now()}@test.io`;
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'Verified' });
+    assert.strictEqual(signup.status, 201);
+    await verifyAccount(email);
+
+    const before = serverStdout.length;
+    const res = await jpost('/api/v1/auth/verify/resend', { email });
+    assert.strictEqual(res.status, 200);
+    assert.ok(!serverStdout.slice(before).includes(`To: ${email}`), 'no email should be sent for a verified account');
+
+    const before2 = serverStdout.length;
+    const unknown = await jpost('/api/v1/auth/verify/resend', { email: `nobody_${Date.now()}@nowhere.io` });
+    assert.strictEqual(unknown.status, 200);
+    assert.strictEqual(serverStdout.length, before2, 'no email should be sent for an unknown account');
+  });
+
+  await test('resend: 6 rapid calls return at least one 429 (spam throttle)', async () => {
+    await stopServer();
+    await startServer();
+    try {
+      let saw429 = false;
+      for (let i = 0; i < 6; i++) {
+        const res = await jpost('/api/v1/auth/verify/resend', { email: `rl-resend-${i}_${Date.now()}@test.io` });
+        if (res.status === 429) {
+          saw429 = true;
+          const json = await res.json();
+          assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+          break;
+        }
+        assert.strictEqual(res.status, 200, `resend #${i} should be allowed within the 5/min limit`);
+      }
+      assert.ok(saw429, 'expected at least one 429 after exceeding the resend limit');
+    } finally {
+      await stopServer();
+      await startServer();
+    }
+  });
+}
+
+// ------------------------------------------------------------------
+// 8f. Email-verified gate on key minting for session users
+// ------------------------------------------------------------------
+async function testKeyVerificationGate() {
+  console.log('\n▶ 8f. Email-verified gate on key minting (session users)');
+  const password = 'pw-12345678';
+
+  async function signupCookie(email) {
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'Gate' });
+    assert.strictEqual(signup.status, 201);
+    const cookie = signup.headers.get('set-cookie');
+    assert.ok(cookie && cookie.includes('sr_session='), 'signup should set the sr_session cookie');
+    return cookie;
+  }
+
+  await test('unverified session: keys/generate and checkout free tier return 403 EMAIL_NOT_VERIFIED', async () => {
+    const email = `gate_uv_${Date.now()}@test.io`;
+    const cookie = await signupCookie(email);
+
+    const gen = await jpost('/api/v1/keys/generate', { email: 'attacker@evil.io', tier: 'free' }, { cookie });
+    assert.strictEqual(gen.status, 403);
+    const genJson = await gen.json();
+    assert.strictEqual(genJson.error, 'EMAIL_NOT_VERIFIED');
+    assert.strictEqual(genJson.message, 'Verify your email before generating API keys.');
+
+    const checkout = await jpost('/api/v1/checkout/session', { tier: 'free' }, { cookie });
+    assert.strictEqual(checkout.status, 403);
+    const chkJson = await checkout.json();
+    assert.strictEqual(chkJson.error, 'EMAIL_NOT_VERIFIED');
+
+    const conn = new Database(TEST_DB);
+    const count = conn.prepare('SELECT COUNT(*) as c FROM api_keys WHERE user_email = ?').get(email).c;
+    conn.close();
+    assert.strictEqual(count, 0, 'no key should be minted for an unverified session');
+  });
+
+  await test('verified session: keys/generate and checkout free tier return 200', async () => {
+    const email = `gate_ver_${Date.now()}@test.io`;
+    const cookie = await signupCookie(email);
+    await verifyAccount(email);
+
+    const gen = await jpost('/api/v1/keys/generate', { tier: 'free' }, { cookie });
+    assert.strictEqual(gen.status, 200);
+    const genJson = await gen.json();
+    assert.strictEqual(genJson.data.user_email, email);
+
+    const checkout = await jpost('/api/v1/checkout/session', { tier: 'free' }, { cookie });
+    assert.strictEqual(checkout.status, 200);
+    const chkJson = await checkout.json();
+    assert.strictEqual(chkJson.free_tier, true);
+  });
+
+  await test('no-session legacy body-email key minting is unchanged (200)', async () => {
+    const email = `gate_legacy_${Date.now()}@test.io`;
+    const gen = await jpost('/api/v1/keys/generate', { email, tier: 'free' });
+    assert.strictEqual(gen.status, 200);
+    const genJson = await gen.json();
+    assert.strictEqual(genJson.data.user_email, email);
+
+    const checkout = await jpost('/api/v1/checkout/session', { email, tier: 'free' });
+    assert.strictEqual(checkout.status, 200);
+    const chkJson = await checkout.json();
+    assert.strictEqual(chkJson.free_tier, true);
+  });
+}
+
+// ------------------------------------------------------------------
+// 8g. Console mailer redacts raw tokens in the default (production) config
+// ------------------------------------------------------------------
+async function testMailerRedaction() {
+  console.log('\n▶ 8g. Console mailer redacts raw tokens by default');
+
+  await test('default config logs token=<redacted> and never the raw 64-hex token', async () => {
+    await stopServer();
+    await startServer({ MAILER_SHOW_LINKS: '0' });
+    try {
+      const email = `redact_${Date.now()}@test.io`;
+      const signup = await jpost('/api/v1/auth/signup', { email, password: 'pw-12345678', name: 'Redact' });
+      assert.strictEqual(signup.status, 201);
+      assert.ok(serverStdout.includes('token=<redacted>'), 'the console mailer should log the redacted placeholder');
+      assert.ok(!/\/verify\?token=[0-9a-f]{64}/.test(serverStdout), 'the raw verify link must not be logged by default');
+    } finally {
+      await stopServer();
+      await startServer();
+    }
+  });
+}
+
+// ------------------------------------------------------------------
 // 8c. Per-account API key ownership
 // ------------------------------------------------------------------
 async function testKeyOwnership() {
@@ -1002,6 +1176,8 @@ async function testKeyOwnership() {
     assert.strictEqual(signup.status, 201);
     const cookie = signup.headers.get('set-cookie');
     assert.ok(cookie && cookie.includes('sr_session='), 'signup should set the sr_session cookie');
+    // Session-gated key minting requires a verified email.
+    await verifyAccount(email);
     return cookie;
   }
 
@@ -2001,6 +2177,9 @@ async function testOrgs() {
     const memberEmail = `org_key_member_${Date.now()}@test.io`;
     const owner = await signupCookie(ownerEmail, 'Owner');
     const member = await signupCookie(memberEmail, 'Member');
+    // Session-gated key minting requires a verified email.
+    await verifyAccount(ownerEmail);
+    await verifyAccount(memberEmail);
     const org = await createOrgAs(owner, 'Key Scoping');
     await jpost(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: 'member' }, { cookie: owner });
     await jpost(`/api/v1/orgs/${org.id}/activate`, {}, { cookie: member });
@@ -2029,6 +2208,31 @@ async function testOrgs() {
 
     const badRole = await jpost(`/api/v1/orgs/${org.id}/members`, { email: 'nobody-unknown@nowhere.io', role: 'superadmin' }, { cookie });
     assert.strictEqual(badRole.status, 400, 'invalid role should 400');
+  });
+
+  await test('duplicate org invite returns 409 Conflict', async () => {
+    const ownerEmail = `org_dup_owner_${Date.now()}@test.io`;
+    const memberEmail = `org_dup_member_${Date.now()}@test.io`;
+    const owner = await signupCookie(ownerEmail, 'Owner');
+    const member = await signupCookie(memberEmail, 'Member');
+    const org = await createOrgAs(owner, 'Dup Org');
+
+    const first = await jpost(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: 'member' }, { cookie: owner });
+    assert.strictEqual(first.status, 201, 'the first invite should succeed');
+
+    const dup = await jpost(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: 'member' }, { cookie: owner });
+    assert.strictEqual(dup.status, 409, 'a duplicate invite should 409');
+    const json = await dup.json();
+    assert.strictEqual(json.error, 'Conflict');
+    assert.strictEqual(json.message, 'User is already a member.');
+  });
+
+  await test('non-numeric org ids return 404 (path-id parity with the Worker)', async () => {
+    const cookie = await signupCookie(`org_parity_${Date.now()}@test.io`, 'Owner');
+    assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/abc/members`, { headers: { cookie } })).status, 404);
+    assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/abc/keys`, { headers: { cookie } })).status, 404);
+    assert.strictEqual((await jpost(`/api/v1/orgs/abc/activate`, {}, { cookie })).status, 404);
+    assert.strictEqual((await jpost(`/api/v1/orgs/abc/members`, { email: 'x@y.io', role: 'member' }, { cookie })).status, 404);
   });
 
   await test('all org endpoints require a session (401)', async () => {
@@ -2193,6 +2397,9 @@ async function main() {
     await testEnrichmentModule();
     await testVisitorEnrichment();
     await testAuth();
+    await testVerifyResend();
+    await testKeyVerificationGate();
+    await testMailerRedaction();
     await testKeyOwnership();
     await testPasswordReset();
     await testAuditLog();

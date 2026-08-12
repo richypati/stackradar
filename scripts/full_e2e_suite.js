@@ -297,6 +297,14 @@ async function stage7Dashboard(page) {
   await assert(signOut, 7, 'Dashboard should expose a Sign out action for the logged-in user');
 
   // A logged-out visitor is bounced to /?auth=1, which must open the login/signup modal.
+  // The sr_session cookie is HttpOnly, so JS cannot delete it — sign out through
+  // the real logout endpoint (revokes the session and clears the cookie) so the
+  // following stages run without a stale session.
+  const loggedOut = await page.evaluate(async () => {
+    const r = await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    return r.ok;
+  });
+  await assert(loggedOut, 7, 'logout should revoke the session and clear the cookie');
   await page.evaluate(() => { document.cookie = 'sr_session=; Max-Age=0; Path=/'; });
   await page.goto(`${BASE_URL}/?auth=1`, { waitUntil: 'networkidle2', timeout: 45000 });
   await page.waitForSelector('#auth-modal', { timeout: 15000 });

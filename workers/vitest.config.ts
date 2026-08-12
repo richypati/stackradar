@@ -16,7 +16,7 @@ export default defineWorkersConfig({
     setupFiles: ["./test/apply-schema.ts"],
     poolOptions: {
       workers: {
-        wrangler: { configPath: "./wrangler.toml" },
+        wrangler: { configPath: "./wrangler.toml", environment: "test" },
       },
     },
   },

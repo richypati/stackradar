@@ -118,6 +118,15 @@ const forgotLimiter = rateLimit({
   message: { error: 'Too Many Requests', message: 'Too many password reset requests. Try again in a minute.' }
 });
 
+// Verification-link resend requests are rate limited per IP (5 / min). The
+// endpoint always returns 200 regardless of the email, so this limiter is what
+// stops it from being farmed to spam a known inbox or probe for addresses.
+const resendLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  message: { error: 'Too Many Requests', message: 'Too many verification link requests. Try again in a minute.' }
+});
+
 app.use('/api/v1/analyze', apiLimiter);
 app.use('/api/v1/keys/generate', keyGenerationLimiter);
 app.use('/api/v1/integrations/hubspot', keyGenerationLimiter);
@@ -126,6 +135,7 @@ app.use('/api/v1/checkout/session', keyGenerationLimiter);
 app.use('/api/webhooks/checkout', webhookLimiter);
 app.use('/api/v1/auth/login', loginLimiter);
 app.use('/api/v1/auth/forgot', forgotLimiter);
+app.use('/api/v1/auth/verify/resend', resendLimiter);
 
 // Authentication & Quota Middleware for API
 function authenticateApiKey(req, res, next) {
@@ -253,6 +263,29 @@ app.get('/api/v1/auth/verify', (req, res) => {
   });
 });
 
+// POST /api/v1/auth/verify/resend — request a fresh verification link. Always
+// returns 200 (even for unknown emails / verified accounts) so the endpoint
+// cannot be used to enumerate accounts. A fresh 24h token is only minted for
+// existing + unverified users and delivered via email; the raw token is never
+// exposed in the body. Mail delivery is fire-and-forget: a throwing mailer must
+// never turn a valid user's request into a 500 while unknown emails get 200.
+app.post('/api/v1/auth/verify/resend', (req, res) => {
+  const { email: rawEmail } = req.body || {};
+  const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+  if (email && email.includes('@')) {
+    try {
+      const user = getUserByEmail(email);
+      if (user && user.email_verified !== 1) {
+        const { token } = createVerificationToken(user.id);
+        sendVerificationEmail(process.env, { to: user.email, token, origin: `${req.protocol}://${req.get('host')}` });
+      }
+    } catch (err) {
+      console.error('[verify/resend] verification email delivery failed:', err.message);
+    }
+  }
+  return res.json({ success: true });
+});
+
 // POST /api/v1/auth/forgot — request a password reset. Always returns 200
 // (even for unknown emails / unverified accounts) so the endpoint cannot be
 // used to enumerate accounts. A token is only minted for existing + verified
@@ -333,6 +366,19 @@ app.get('/api/v1/auth/audit', (req, res) => {
 // ----------------------------------------------------
 // ORGANIZATIONS & TEAMS (Task C2)
 // ----------------------------------------------------
+// Resolve the `:id` path param to an integer org id, or respond 404 for
+// non-numeric values. The Worker matches org ids with `^\d+$` (404 otherwise);
+// Number('abc') would be NaN (surfacing as a misleading 403), so this keeps the
+// Express build parity.
+function orgIdFromParam(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(404).json({ error: 'Not Found', message: 'Organization not found.' });
+    return null;
+  }
+  return id;
+}
+
 // POST /api/v1/orgs creates an org owned by the session user; GET lists the
 // user's orgs with their membership role. Both are session-gated.
 app.post('/api/v1/orgs', (req, res) => {
@@ -364,7 +410,8 @@ app.post('/api/v1/orgs/:id/activate', (req, res) => {
   if (!sessionUser) {
     return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
   }
-  const orgId = Number(req.params.id);
+  const orgId = orgIdFromParam(req, res);
+  if (orgId === null) return;
   if (!getOrgRole(orgId, sessionUser.id)) {
     return res.status(403).json({ error: 'Forbidden', message: 'You are not a member of this org.' });
   }
@@ -378,7 +425,8 @@ app.get('/api/v1/orgs/:id/members', (req, res) => {
   if (!sessionUser) {
     return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
   }
-  const orgId = Number(req.params.id);
+  const orgId = orgIdFromParam(req, res);
+  if (orgId === null) return;
   if (!getOrgRole(orgId, sessionUser.id)) {
     return res.status(403).json({ error: 'Forbidden', message: 'You are not a member of this org.' });
   }
@@ -390,7 +438,8 @@ app.post('/api/v1/orgs/:id/members', (req, res) => {
   if (!sessionUser) {
     return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
   }
-  const orgId = Number(req.params.id);
+  const orgId = orgIdFromParam(req, res);
+  if (orgId === null) return;
   const role = getOrgRole(orgId, sessionUser.id);
   if (!role) {
     return res.status(403).json({ error: 'Forbidden', message: 'You are not a member of this org.' });
@@ -410,7 +459,14 @@ app.post('/api/v1/orgs/:id/members', (req, res) => {
   if (!target) {
     return res.status(404).json({ error: 'Not Found', message: 'No account exists for that email.' });
   }
-  addMember(orgId, target.id, inviteRole);
+  try {
+    addMember(orgId, target.id, inviteRole);
+  } catch (err) {
+    if (String(err && err.message).toLowerCase().includes('unique')) {
+      return res.status(409).json({ error: 'Conflict', message: 'User is already a member.' });
+    }
+    return res.status(500).json({ error: 'Invite Failed', message: err.message });
+  }
   appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'orgs.member_add', detail: `org_id=${orgId}, user_id=${target.id}, role=${inviteRole}` });
   return res.status(201).json({ user_id: target.id, email: target.email, name: target.name, role: inviteRole });
 });
@@ -421,7 +477,8 @@ app.get('/api/v1/orgs/:id/keys', (req, res) => {
   if (!sessionUser) {
     return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
   }
-  const orgId = Number(req.params.id);
+  const orgId = orgIdFromParam(req, res);
+  if (orgId === null) return;
   if (!getOrgRole(orgId, sessionUser.id)) {
     return res.status(403).json({ error: 'Forbidden', message: 'You are not a member of this org.' });
   }
@@ -603,6 +660,16 @@ app.post('/api/v1/keys/generate', (req, res) => {
   const email = sessionUser ? sessionUser.email : bodyEmail;
   if (!email || !email.includes('@')) {
     return res.status(400).json({ error: 'Bad Request', message: 'Valid email address is required.' });
+  }
+
+  // Session-gated key minting requires a verified email: a signup session for
+  // an address the caller does not own must not yield working API keys. The
+  // legacy no-session path (body email) is unchanged.
+  if (sessionUser && !sessionUser.emailVerified) {
+    return res.status(403).json({
+      error: 'EMAIL_NOT_VERIFIED',
+      message: 'Verify your email before generating API keys.'
+    });
   }
 
   try {
@@ -864,6 +931,14 @@ app.post('/api/v1/checkout/session', async (req, res) => {
 
   // Free Tier requires no credit card
   if (tier === 'free') {
+    // Same email-verification gate as keys/generate: an unverified session
+    // must not mint a working free-tier key.
+    if (sessionUser && !sessionUser.emailVerified) {
+      return res.status(403).json({
+        error: 'EMAIL_NOT_VERIFIED',
+        message: 'Verify your email before generating API keys.'
+      });
+    }
     const keyData = createApiKey(email, 'free', sessionUser ? sessionUser.id : null);
     if (sessionUser) {
       appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'keys.generate', detail: 'tier=free (checkout)' });

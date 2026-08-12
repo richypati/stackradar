@@ -21,6 +21,10 @@ ENVIRONMENT = "production"
 # to deliver through the Resend API.
 MAILER = "console"
 MAILER_FROM = "StackRadar <no-reply@stackradar.io>"
+# MAILER_SHOW_LINKS is intentionally NOT set here: the console mailer redacts
+# raw `token=<hex>` verification/reset links from its logged body. Set
+# MAILER_SHOW_LINKS=1 (wrangler var or secret, dev only) to print full bodies
+# including the raw links. Never enable it in a shared production log stream.
 # Scheduled JSONL warehouse export. Keep EXPORT_DEST_URL empty to disable.
 # Set the bearer credential with: wrangler secret put EXPORT_TOKEN
 EXPORT_DEST_URL = ""
@@ -34,3 +38,17 @@ EXPORT_DEST_URL = ""
 ENRICHMENT_MODE = "none"
 # ENRICHMENT_PROVIDER_URL = "https://enrich.example.com/resolve"
 # ENRICHMENT_PROVIDER_TOKEN is a secret — set with: wrangler secret put ENRICHMENT_PROVIDER_TOKEN
+
+# Vitest harness environment: the test suite extracts the raw verification and
+# password-reset tokens from the console mailer to drive the real flows, so the
+# harness opts into MAILER_SHOW_LINKS=1. Production deploys use the top-level
+# [vars] above where the flag is unset (raw tokens stay redacted).
+[env.test]
+name = "stackradar-test"
+[env.test.vars]
+MAILER_SHOW_LINKS = "1"
+
+[[env.test.d1_databases]]
+binding = "DB"
+database_name = "stackradar-db"
+database_id = "5c3f18e8-c3cf-4d6f-918d-7c9995f9e463"

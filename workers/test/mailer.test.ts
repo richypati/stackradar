@@ -89,7 +89,7 @@ describe("mailer", () => {
   it("sendVerificationEmail builds the /verify?token= link with the origin", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      const result = await sendVerificationEmail(cfg({ MAILER: "console" }), {
+      const result = await sendVerificationEmail(cfg({ MAILER: "console", MAILER_SHOW_LINKS: "1" }), {
         to: "dev@stackradar.io",
         token: "verify-token-123",
         origin: "https://stackradar.io",
@@ -106,7 +106,7 @@ describe("mailer", () => {
   it("sendPasswordResetEmail builds the /reset?token= link with the origin", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      const result = await sendPasswordResetEmail(cfg({ MAILER: "console" }), {
+      const result = await sendPasswordResetEmail(cfg({ MAILER: "console", MAILER_SHOW_LINKS: "1" }), {
         to: "dev@stackradar.io",
         token: "reset-token-456",
         origin: "https://stackradar.io",
@@ -115,6 +115,43 @@ describe("mailer", () => {
       expect(logSpy).toHaveBeenCalledWith(
         expect.stringContaining("https://stackradar.io/reset?token=reset-token-456"),
       );
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("console provider redacts raw 64-hex tokens by default (production-safe)", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const token = "a".repeat(64);
+      const result = await sendVerificationEmail(cfg({ MAILER: "console" }), {
+        to: "dev@stackradar.io",
+        token,
+        origin: "https://stackradar.io",
+      });
+      expect(result).toEqual({ sent: true, provider: "console" });
+      const logged = logSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(logged).toContain("token=<redacted>");
+      expect(logged).not.toContain(token);
+      expect(logged).not.toContain(`verify?token=${token}`);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("MAILER_SHOW_LINKS=1 prints the full body including the raw token link", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const token = "b".repeat(64);
+      const result = await sendPasswordResetEmail(cfg({ MAILER: "console", MAILER_SHOW_LINKS: "1" }), {
+        to: "dev@stackradar.io",
+        token,
+        origin: "https://stackradar.io",
+      });
+      expect(result).toEqual({ sent: true, provider: "console" });
+      const logged = logSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(logged).toContain(`reset?token=${token}`);
+      expect(logged).not.toContain("token=<redacted>");
     } finally {
       logSpy.mockRestore();
     }

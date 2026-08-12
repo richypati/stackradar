@@ -524,6 +524,8 @@ describe("key ownership (accounts)", () => {
     });
     expect(res.status).toBe(201);
     const token = res.headers.get("set-cookie")!.split(";")[0].split("=")[1];
+    // Session-gated key minting requires a verified email.
+    await verifyAccount(email);
     return `sr_session=${token}`;
   }
 
@@ -1266,6 +1268,9 @@ describe("org API (C2)", () => {
     const memberEmail = `org-api-key-member-${Date.now()}@test.io`;
     const owner = await signupCookie(ownerEmail, "Owner");
     const member = await signupCookie(memberEmail, "Member");
+    // Session-gated key minting requires a verified email.
+    await verifyAccount(ownerEmail);
+    await verifyAccount(memberEmail);
     const org = await createOrgAs(owner, "Key Scoping");
     await post(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: "member" }, { cookie: owner });
     await post(`/api/v1/orgs/${org.id}/activate`, {}, { cookie: member });

@@ -92,6 +92,9 @@ const LOGIN_RATE_MAX = 10;
 // Password-reset email spam: 5 requests / min per IP. Throttles valid AND
 // invalid requests alike so the endpoint's uniform 200 cannot be probed.
 const FORGOT_RATE_MAX = 5;
+// Verification-link resend spam: 5 requests / min per IP. Throttles valid AND
+// invalid requests alike so the endpoint's uniform 200 cannot be probed.
+const VERIFY_RESEND_RATE_MAX = 5;
 
 // OIDC SSO state: a single in-flight authorization (per isolate). The state is
 // minted by the login route and must be echoed back by the IdP on the callback.
@@ -432,6 +435,36 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     });
   }
 
+  // POST /api/v1/auth/verify/resend — request a fresh verification link. Always
+  // returns 200 (even for unknown emails / verified accounts / mailer failures)
+  // so the endpoint cannot be used to enumerate accounts. A fresh 24h token is
+  // only minted for existing + unverified users and delivered via email; the raw
+  // token is never exposed in the body. The route is rate limited per IP (5/min)
+  // so it cannot be farmed to spam a known inbox or probe for accounts.
+  if (pathname === "/api/v1/auth/verify/resend") {
+    if (method !== "POST") return notFound(request);
+    if (!(await checkRateLimit(env, `auth:resend:${requestIp(request)}`, VERIFY_RESEND_RATE_MAX, 60_000))) {
+      return rateLimited();
+    }
+    const body = await readJson(request);
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (email && email.includes("@")) {
+      try {
+        const user = await getUserByEmail(env, email);
+        if (user && user.email_verified !== 1) {
+          const { token } = await createVerificationToken(env, user.id);
+          await sendVerificationEmail(env, { to: user.email, token, origin: url.origin });
+        }
+      } catch (err) {
+        // A delivery failure must never diverge the response for a valid user
+        // from the unknown/verified paths (mirrors the Express fire-and-forget
+        // behavior): the endpoint always answers 200.
+        console.error("[verify/resend] verification email delivery failed:", errMessage(err));
+      }
+    }
+    return jsonResponse(200, { success: true });
+  }
+
   // POST /api/v1/auth/forgot — request a password reset. Always returns 200
   // (even for unknown emails / unverified accounts / mailer failures) so the
   // endpoint cannot be used to enumerate accounts. A token is only minted for
@@ -605,7 +638,14 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       if (!target) {
         return jsonResponse(404, { error: "Not Found", message: "No account exists for that email." });
       }
-      await addMember(env, orgId, target.id, inviteRole);
+      try {
+        await addMember(env, orgId, target.id, inviteRole);
+      } catch (err) {
+        if (String(errMessage(err)).toLowerCase().includes("unique")) {
+          return jsonResponse(409, { error: "Conflict", message: "User is already a member." });
+        }
+        return jsonResponse(500, { error: "Invite Failed", message: errMessage(err) });
+      }
       await appendAuditLog(env, {
         userId: sessionUser.id,
         email: sessionUser.email,
@@ -800,6 +840,16 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
     if (!email || !email.includes("@")) {
       return jsonResponse(400, { error: "Bad Request", message: "Valid email address is required." });
+    }
+
+    // Session-gated key minting requires a verified email: a signup session for
+    // an address the caller does not own must not yield working API keys. The
+    // legacy no-session path (body email) is unchanged.
+    if (sessionUser && !sessionUser.emailVerified) {
+      return jsonResponse(403, {
+        error: "EMAIL_NOT_VERIFIED",
+        message: "Verify your email before generating API keys.",
+      });
     }
 
     try {
@@ -1039,6 +1089,14 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (tier === "free") {
       if (!(await checkRateLimit(env, `keys:generate:${requestIp(request)}`, KEY_GENERATION_RATE_MAX, HOUR_MS))) {
         return rateLimited();
+      }
+      // Same email-verification gate as keys/generate: an unverified session
+      // must not mint a working free-tier key.
+      if (sessionUser && !sessionUser.emailVerified) {
+        return jsonResponse(403, {
+          error: "EMAIL_NOT_VERIFIED",
+          message: "Verify your email before generating API keys.",
+        });
       }
       const keyData = await createApiKey(env, email, "free", sessionUser?.id ?? null);
       if (sessionUser) {

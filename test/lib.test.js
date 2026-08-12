@@ -218,6 +218,26 @@ async function testOrgs() {
     assert.throws(() => db.addMember(org.id, owner.id, 'superadmin'), /role/i);
   });
 
+  await test('addMember throws on a duplicate membership (primary-key violation)', () => {
+    const owner = db.createUser(`dup_owner_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'Dup');
+    const org = db.createOrg(owner.id, 'Dup Constraint');
+    assert.throws(
+      () => db.addMember(org.id, owner.id, 'member'),
+      /unique/i,
+      'adding an existing (user_id, org_id) pair should violate the memberships primary key'
+    );
+  });
+
+  await test('getSessionUser exposes emailVerified from the users row', () => {
+    const user = db.createUser(`se_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'SE');
+    const tokenHash = auth.sha256Hex('session-email-verified-token');
+    db.createSession(tokenHash, user.id, auth.sessionExpiryDate());
+    const req = { headers: { cookie: `sr_session=session-email-verified-token` } };
+    assert.strictEqual(auth.getSessionUser(req).emailVerified, false, 'a fresh signup session should be unverified');
+    db.setUserEmailVerified(user.id);
+    assert.strictEqual(auth.getSessionUser(req).emailVerified, true, 'after verification the session reflects it');
+  });
+
   await test('getUserOrgs lists a user orgs with roles', () => {
     const owner = db.createUser(`org_uo_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'UO');
     const alpha = db.createOrg(owner.id, 'Alpha');
@@ -757,12 +777,45 @@ async function testMailer() {
     }
   });
 
+  await test('console provider redacts raw token links by default (never logs raw tokens)', async () => {
+    const logged = [];
+    const originalLog = console.log;
+    console.log = (...args) => { logged.push(args.join(' ')); };
+    try {
+      const token = 'a'.repeat(64);
+      const result = await mailer.sendVerificationEmail({ MAILER: 'console' }, { to: 'dev@stackradar.io', token, origin: 'https://stackradar.io' });
+      assert.deepStrictEqual(result, { sent: true, provider: 'console' });
+      assert.ok(logged.some(l => l.includes('token=<redacted>')), 'console output should redact the raw token value');
+      assert.ok(logged.every(l => !l.includes(token)), 'the raw 64-hex token must never appear in console output by default');
+      assert.ok(logged.every(l => !l.includes('verify?token=a'.repeat(64))), 'the full verify link must not be logged by default');
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
+  await test('MAILER_SHOW_LINKS=1 prints the full body including the raw token link', async () => {
+    const logged = [];
+    const originalLog = console.log;
+    console.log = (...args) => { logged.push(args.join(' ')); };
+    try {
+      const token = 'b'.repeat(64);
+      const result = await mailer.sendPasswordResetEmail(
+        { MAILER: 'console', MAILER_SHOW_LINKS: '1' },
+        { to: 'dev@stackradar.io', token, origin: 'https://stackradar.io' },
+      );
+      assert.deepStrictEqual(result, { sent: true, provider: 'console' });
+      assert.ok(logged.some(l => l.includes(`https://stackradar.io/reset?token=${token}`)), 'with MAILER_SHOW_LINKS=1 the reset link should be printed');
+    } finally {
+      console.log = originalLog;
+    }
+  });
+
   await test('sendVerificationEmail builds the /verify?token= link with the origin', async () => {
     const logged = [];
     const originalLog = console.log;
     console.log = (...args) => { logged.push(args.join(' ')); };
     try {
-      const result = await mailer.sendVerificationEmail({ MAILER: 'console' }, { to: 'dev@stackradar.io', token: 'verify-token-123', origin: 'https://stackradar.io' });
+      const result = await mailer.sendVerificationEmail({ MAILER: 'console', MAILER_SHOW_LINKS: '1' }, { to: 'dev@stackradar.io', token: 'verify-token-123', origin: 'https://stackradar.io' });
       assert.deepStrictEqual(result, { sent: true, provider: 'console' });
       assert.ok(logged.some(l => l.includes('https://stackradar.io/verify?token=verify-token-123')), 'verification email should include the verify link');
     } finally {
@@ -775,7 +828,7 @@ async function testMailer() {
     const originalLog = console.log;
     console.log = (...args) => { logged.push(args.join(' ')); };
     try {
-      const result = await mailer.sendPasswordResetEmail({ MAILER: 'console' }, { to: 'dev@stackradar.io', token: 'reset-token-456', origin: 'https://stackradar.io' });
+      const result = await mailer.sendPasswordResetEmail({ MAILER: 'console', MAILER_SHOW_LINKS: '1' }, { to: 'dev@stackradar.io', token: 'reset-token-456', origin: 'https://stackradar.io' });
       assert.deepStrictEqual(result, { sent: true, provider: 'console' });
       assert.ok(logged.some(l => l.includes('https://stackradar.io/reset?token=reset-token-456')), 'reset email should include the reset link');
     } finally {

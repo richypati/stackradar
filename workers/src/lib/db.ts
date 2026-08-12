@@ -98,6 +98,7 @@ export interface SessionUserRow {
   org_id: number | null;
   email: string;
   name: string | null;
+  email_verified: number;
 }
 
 export async function createUser(env: Env, email: string, passwordHash: string, name?: string): Promise<UserRecord> {
@@ -248,7 +249,7 @@ export async function getAuditLogs(env: Env, emailOrUserId: string | number, lim
 
 export async function getUserBySessionTokenHash(env: Env, tokenHash: string): Promise<SessionUserRow | null> {
   const row = (await env.DB.prepare(
-    `SELECT s.token_hash, s.user_id, s.expires_at, s.org_id, u.email, u.name
+    `SELECT s.token_hash, s.user_id, s.expires_at, s.org_id, u.email, u.name, u.email_verified
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`
   )

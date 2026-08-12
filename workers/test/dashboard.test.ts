@@ -104,6 +104,7 @@ describe("audit log (accounts)", () => {
   it("records keys.generate (with a session) and keys.revoke", async () => {
     const email = `audit-${Date.now()}@test.io`;
     const cookie = await signupCookie(email);
+    await verifyAccount(email);
 
     const gen = await jpost("/api/v1/keys/generate", { email, tier: "free" }, { cookie });
     expect(gen.status).toBe(200);

@@ -68,32 +68,85 @@
       var result = document.getElementById('verify-result');
       var loading = document.getElementById('verify-loading');
 
-      function showLoading() {
-        if (loading) loading.style.display = 'block';
-        if (result) result.style.display = 'none';
+      // Build DOM nodes without innerHTML so server/API-derived strings can
+      // never execute as markup.
+      function el(tag, text, props) {
+        var node = document.createElement(tag);
+        if (text != null) node.textContent = text;
+        if (props) {
+          for (var key in props) {
+            if (Object.prototype.hasOwnProperty.call(props, key)) node[key] = props[key];
+          }
+        }
+        return node;
       }
-      function showResult(html) {
+
+      function showResult() {
         if (loading) loading.style.display = 'none';
-        if (result) { result.innerHTML = html; result.style.display = 'block'; }
+        if (result) result.style.display = 'block';
       }
 
       function renderSuccess() {
-        showResult(
-          '<span class="status-badge online" style="margin-bottom: 1rem; display: inline-block;">VERIFIED</span>' +
-          '<h1>Email verified</h1>' +
-          '<p style="color: var(--text-muted); margin: 0.75rem 0 1.5rem;">Your account is confirmed — head to the dashboard to grab an API key and start scanning.</p>' +
-          '<a href="/dashboard.html" class="btn btn-primary">Go to the dashboard</a>'
-        );
+        showResult();
+        result.appendChild(el('span', 'VERIFIED', { className: 'status-badge online', style: 'margin-bottom: 1rem; display: inline-block;' }));
+        result.appendChild(el('h1', 'Email verified'));
+        result.appendChild(el('p', 'Your account is confirmed — head to the dashboard to grab an API key and start scanning.', { style: 'color: var(--text-muted); margin: 0.75rem 0 1.5rem;' }));
+        var link = el('a', 'Go to the dashboard', { className: 'btn btn-primary', href: '/dashboard.html' });
+        result.appendChild(link);
       }
 
       function renderError(message) {
-        showResult(
-          '<span class="status-badge" style="background: rgba(239, 68, 68, 0.15); color: var(--danger); margin-bottom: 1rem; display: inline-block;">VERIFICATION FAILED</span>' +
-          '<h1>We could not verify your email</h1>' +
-          '<p style="color: var(--text-muted); margin: 0.75rem 0 1.5rem;">' + (message || 'The verification link is invalid or has already been used.') + '</p>' +
-          '<p style="font-size: 0.9rem; color: var(--text-dim); margin-bottom: 1.5rem;">The link may have expired. Create a new account with the same email to receive a fresh verification link, or reach out to support for help.</p>' +
-          '<a href="/" class="btn btn-secondary">Back to home</a>'
-        );
+        showResult();
+        result.appendChild(el('span', 'VERIFICATION FAILED', { className: 'status-badge', style: 'background: rgba(239, 68, 68, 0.15); color: var(--danger); margin-bottom: 1rem; display: inline-block;' }));
+        result.appendChild(el('h1', 'We could not verify your email'));
+        result.appendChild(el('p', message || 'The verification link is invalid or has already been used.', { style: 'color: var(--text-muted); margin: 0.75rem 0 1.5rem;' }));
+        result.appendChild(el('p', 'The link may have expired or was already used. Request a new verification link below, or reach out to support for help.', { style: 'font-size: 0.9rem; color: var(--text-dim); margin-bottom: 1.5rem;' }));
+
+        // Resend form: POSTs the email to /api/v1/auth/verify/resend (always
+        // 200, no account enumeration) and confirms on success.
+        var form = el('form', null, { style: 'text-align: left;' });
+        form.appendChild(el('label', 'Your email', { htmlFor: 'resend-email', style: 'display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.5rem;' }));
+        var input = el('input', null, {
+          type: 'email',
+          id: 'resend-email',
+          name: 'email',
+          required: true,
+          autocomplete: 'email',
+          placeholder: 'you@company.com',
+          style: 'width: 100%; padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid var(--border-color); background: #050810; color: var(--text-main); font-size: 1rem; margin-bottom: 1rem; box-sizing: border-box;'
+        });
+        form.appendChild(input);
+        var button = el('button', 'Request a new verification link', { type: 'submit', id: 'resend-submit-btn', className: 'btn btn-primary', style: 'width: 100%;' });
+        form.appendChild(button);
+        result.appendChild(form);
+
+        var confirmation = el('p', null, { style: 'color: var(--text-muted); font-size: 0.9rem; margin-top: 1rem;' });
+        result.appendChild(confirmation);
+
+        form.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          var email = input.value.trim();
+          if (!email) return;
+          button.disabled = true;
+          button.textContent = 'Sending…';
+          fetch('/api/v1/auth/verify/resend', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email })
+          })
+            .then(function (res) {
+              return res.json().catch(function () { return {}; });
+            })
+            .then(function () {
+              form.style.display = 'none';
+              confirmation.textContent = 'A new verification link is on its way to ' + email + ' — check your inbox.';
+            })
+            .catch(function () {
+              button.disabled = false;
+              button.textContent = 'Request a new verification link';
+              confirmation.textContent = 'Something went wrong — please try again.';
+            });
+        });
       }
 
       var token = new URLSearchParams(window.location.search).get('token');
