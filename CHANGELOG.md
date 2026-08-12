@@ -4,6 +4,26 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.4.0] - 2026-08-12 (Data Quality, Accounts Recovery & Teams)
+
+### Added
+- **Catalog precision overhaul**: tightened false-positive signatures (Tailwind/Bootstrap class-regexes, Nginx, ~30 prose-substring patterns) — accuracy-harness precision 21% → 100% (recall 100%); a scheduled `data-quality` CI job gates live precision ≥50% / recall ≥90%.
+- **Email verification on signup** (hash-at-rest 24h tokens, login gated `EMAIL_NOT_VERIFIED`, OIDC auto-verify) with a rate-limited resend path.
+- **Password reset** (1-hour expiring tokens, session revocation on reset, no-enumeration `forgot`).
+- **Pluggable mailer** (console default with token redaction, Resend provider-ready) and `/verify.html` + `/reset.html` landing pages.
+- **Teams**: organizations + memberships (owner/admin/member), org API (create/invite/list/activate/keys), and org-scoped API key generation.
+- **Visitor company enrichment** (none/rdns/provider), honest no-fabrication PTR heuristic, with a "Company (best-effort)" feed column.
+- **Stripe self-check** (`scripts/verify_stripe.js`) + operator activation guide for live billing.
+
+### Security
+- API keys already hashed at rest (v6.3.1); new: raw verification/reset tokens are never logged (console mailer redacts by default), and session users must be email-verified to generate API keys or use the free-tier checkout.
+
+### Changed
+- Key minting + checkout for session users require a verified email; legacy no-session key generation unchanged.
+- `MAILER=console` logs redacted bodies unless `MAILER_SHOW_LINKS=1` (dev only).
+
+---
+
 ## [v6.3.1] - 2026-08-12 (Security Hardening — Keys at Rest, Login Throttle)
 
 ### Security
