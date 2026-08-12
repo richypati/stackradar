@@ -1139,3 +1139,168 @@ describe("organizations & memberships (C1)", () => {
     expect(await getSessionOrgId(env, tokenHash)).toBe(org.id);
   });
 });
+
+describe("org API (C2)", () => {
+  const BASE = "https://stackradar.stackradarapp.workers.dev";
+
+  function api(path: string, init: RequestInit = {}) {
+    return SELF.fetch(`${BASE}${path}`, init);
+  }
+
+  function post(path: string, body: unknown, headers: Record<string, string> = {}) {
+    return api(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Sign up through the real API and return the `sr_session=...` cookie part. */
+  async function signupCookie(email: string, name = "Org Member"): Promise<string> {
+    const res = await post("/api/v1/auth/signup", { email, password: "pw-12345678", name });
+    expect(res.status).toBe(201);
+    const setCookie = res.headers.get("set-cookie") || "";
+    expect(setCookie).toContain("sr_session=");
+    return setCookie.split(";")[0];
+  }
+
+  async function createOrgAs(cookie: string, name: string): Promise<{ id: number; name: string; role: string }> {
+    const res = await post("/api/v1/orgs", { name }, { cookie });
+    expect(res.status).toBe(201);
+    return (await res.json()) as { id: number; name: string; role: string };
+  }
+
+  it("POST /api/v1/orgs creates an org owned by the session user", async () => {
+    const owner = await signupCookie(`org-api-owner-${Date.now()}@test.io`);
+    const res = await post("/api/v1/orgs", { name: "Acme Corp" }, { cookie: owner });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { id: number; name: string; role: string };
+    expect(body.id).toBeGreaterThan(0);
+    expect(body.name).toBe("Acme Corp");
+    expect(body.role).toBe("owner");
+  });
+
+  it("POST /api/v1/orgs rejects an invalid name (400) and no session (401)", async () => {
+    const owner = await signupCookie(`org-api-bad-${Date.now()}@test.io`);
+    for (const name of ["", "   "]) {
+      const res = await post("/api/v1/orgs", { name }, { cookie: owner });
+      expect(res.status).toBe(400);
+    }
+    const anon = await post("/api/v1/orgs", { name: "No Session" });
+    expect(anon.status).toBe(401);
+  });
+
+  it("GET /api/v1/orgs lists the user's orgs with roles; 401 without a session", async () => {
+    const owner = await signupCookie(`org-api-list-${Date.now()}@test.io`);
+    const org = await createOrgAs(owner, "Listed Org");
+    const res = await api("/api/v1/orgs", { headers: { cookie: owner } });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<{ org_id: number; name: string; role: string }>;
+    const mine = body.find((o) => o.org_id === org.id);
+    expect(mine?.name).toBe("Listed Org");
+    expect(mine?.role).toBe("owner");
+    const anon = await api("/api/v1/orgs");
+    expect(anon.status).toBe(401);
+  });
+
+  it("invite by email, second user activates, lists members and keys", async () => {
+    const ownerEmail = `org-api-invite-${Date.now()}@test.io`;
+    const memberEmail = `org-api-invitee-${Date.now()}@test.io`;
+    const owner = await signupCookie(ownerEmail, "Owner");
+    const member = await signupCookie(memberEmail, "Invitee");
+    const org = await createOrgAs(owner, "Invite Inc");
+
+    const invite = await post(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: "member" }, { cookie: owner });
+    expect(invite.status).toBe(201);
+
+    const activate = await post(`/api/v1/orgs/${org.id}/activate`, {}, { cookie: member });
+    expect(activate.status).toBe(200);
+    expect((await activate.json()) as { org_id: number }).toEqual({ org_id: org.id });
+
+    const membersRes = await api(`/api/v1/orgs/${org.id}/members`, { headers: { cookie: member } });
+    expect(membersRes.status).toBe(200);
+    const members = (await membersRes.json()) as Array<{ user_id: number; email: string; name: string; role: string }>;
+    expect(members.some((m) => m.email === ownerEmail && m.role === "owner")).toBe(true);
+    expect(members.some((m) => m.email === memberEmail && m.role === "member")).toBe(true);
+
+    const keysRes = await api(`/api/v1/orgs/${org.id}/keys`, { headers: { cookie: member } });
+    expect(keysRes.status).toBe(200);
+
+    const me = await api("/api/v1/auth/me", { headers: { cookie: member } });
+    expect(me.status).toBe(200);
+    const meBody = (await me.json()) as { org_id: number | null };
+    expect(meBody.org_id).toBe(org.id);
+  });
+
+  it("non-members get 403 on members, keys, and activate", async () => {
+    const owner = await signupCookie(`org-api-nm-owner-${Date.now()}@test.io`);
+    const outsider = await signupCookie(`org-api-nm-out-${Date.now()}@test.io`);
+    const org = await createOrgAs(owner, "Closed Org");
+
+    expect((await api(`/api/v1/orgs/${org.id}/members`, { headers: { cookie: outsider } })).status).toBe(403);
+    expect((await api(`/api/v1/orgs/${org.id}/keys`, { headers: { cookie: outsider } })).status).toBe(403);
+    expect((await post(`/api/v1/orgs/${org.id}/activate`, {}, { cookie: outsider })).status).toBe(403);
+  });
+
+  it("a plain member cannot invite (403), the owner can", async () => {
+    const ownerEmail = `org-api-mem-owner-${Date.now()}@test.io`;
+    const memberEmail = `org-api-mem-member-${Date.now()}@test.io`;
+    const targetEmail = `org-api-mem-target-${Date.now()}@test.io`;
+    const owner = await signupCookie(ownerEmail, "Owner");
+    const member = await signupCookie(memberEmail, "Member");
+    const target = await signupCookie(targetEmail, "Target");
+    const org = await createOrgAs(owner, "Member Test");
+
+    await post(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: "member" }, { cookie: owner });
+
+    const forbidden = await post(`/api/v1/orgs/${org.id}/members`, { email: targetEmail, role: "member" }, { cookie: member });
+    expect(forbidden.status).toBe(403);
+
+    const allowed = await post(`/api/v1/orgs/${org.id}/members`, { email: targetEmail, role: "member" }, { cookie: owner });
+    expect(allowed.status).toBe(201);
+  });
+
+  it("a key generated with an active org carries org_id and appears in org keys", async () => {
+    const ownerEmail = `org-api-key-owner-${Date.now()}@test.io`;
+    const memberEmail = `org-api-key-member-${Date.now()}@test.io`;
+    const owner = await signupCookie(ownerEmail, "Owner");
+    const member = await signupCookie(memberEmail, "Member");
+    const org = await createOrgAs(owner, "Key Scoping");
+    await post(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: "member" }, { cookie: owner });
+    await post(`/api/v1/orgs/${org.id}/activate`, {}, { cookie: member });
+
+    const gen = await post("/api/v1/keys/generate", { tier: "free" }, { cookie: member });
+    expect(gen.status).toBe(200);
+    const genBody = (await gen.json()) as { data: { key: string; org_id: number | null } };
+    expect(genBody.data.org_id).toBe(org.id);
+
+    const keysRes = await api(`/api/v1/orgs/${org.id}/keys`, { headers: { cookie: member } });
+    const keys = (await keysRes.json()) as Array<{ key: string }>;
+    expect(keys.some((k) => k.key === genBody.data.key.slice(0, 8) + "…")).toBe(true);
+
+    const legacy = await post("/api/v1/keys/generate", { tier: "free" }, { cookie: owner });
+    expect(legacy.status).toBe(200);
+    const legacyBody = (await legacy.json()) as { data: { org_id: number | null } };
+    expect(legacyBody.data.org_id).toBeNull();
+  });
+
+  it("invite rejects an unknown email (404) and an invalid role (400)", async () => {
+    const owner = await signupCookie(`org-api-404-${Date.now()}@test.io`);
+    const org = await createOrgAs(owner, "404 Org");
+
+    const missing = await post(`/api/v1/orgs/${org.id}/members`, { email: "nobody-unknown@nowhere.io", role: "member" }, { cookie: owner });
+    expect(missing.status).toBe(404);
+
+    const badRole = await post(`/api/v1/orgs/${org.id}/members`, { email: "nobody-unknown@nowhere.io", role: "superadmin" }, { cookie: owner });
+    expect(badRole.status).toBe(400);
+  });
+
+  it("all org endpoints require a session (401)", async () => {
+    expect((await post("/api/v1/orgs", { name: "X" })).status).toBe(401);
+    expect((await api("/api/v1/orgs")).status).toBe(401);
+    expect((await api("/api/v1/orgs/1/members")).status).toBe(401);
+    expect((await api("/api/v1/orgs/1/keys")).status).toBe(401);
+    expect((await post("/api/v1/orgs/1/activate", {})).status).toBe(401);
+    expect((await post("/api/v1/orgs/1/members", { email: "a@b.io", role: "member" })).status).toBe(401);
+  });
+});

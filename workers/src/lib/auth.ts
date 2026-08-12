@@ -15,6 +15,8 @@ export interface SessionUser {
   email: string;
   name: string | null;
   tokenHash: string;
+  /** The session's active org id (from `sessions.org_id`), or null. */
+  orgId: number | null;
 }
 
 export const SESSION_COOKIE = "sr_session";
@@ -171,7 +173,7 @@ export async function getSessionUser(request: Request, env: Env): Promise<Sessio
     await deleteSession(env, tokenHash);
     return null;
   }
-  return { id: row.user_id, email: row.email, name: row.name, tokenHash };
+  return { id: row.user_id, email: row.email, name: row.name, tokenHash, orgId: row.org_id ?? null };
 }
 
 export function parseCookie(cookieHeader: string | null, name: string): string | null {

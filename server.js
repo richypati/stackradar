@@ -31,7 +31,15 @@ const {
   setUserEmailVerified,
   appendAuditLog,
   getAuditLogs,
-  getCachedAnalyses
+  getCachedAnalyses,
+  createOrg,
+  addMember,
+  getOrgMembers,
+  getUserOrgs,
+  getOrgRole,
+  getOrgKeys,
+  setSessionOrg,
+  ORG_ROLES
 } = require('./lib/db');
 const {
   hashPassword,
@@ -309,7 +317,7 @@ app.get('/api/v1/auth/me', (req, res) => {
     return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
   }
   const keys = getUserKeys(sessionUser.id);
-  return res.json({ id: sessionUser.id, email: sessionUser.email, name: sessionUser.name, keys });
+  return res.json({ id: sessionUser.id, email: sessionUser.email, name: sessionUser.name, org_id: sessionUser.orgId, keys });
 });
 
 app.get('/api/v1/auth/audit', (req, res) => {
@@ -319,6 +327,104 @@ app.get('/api/v1/auth/audit', (req, res) => {
   }
   const rows = getAuditLogs(sessionUser.id, 50);
   return res.json({ success: true, count: rows.length, data: rows });
+});
+
+// ----------------------------------------------------
+// ORGANIZATIONS & TEAMS (Task C2)
+// ----------------------------------------------------
+// POST /api/v1/orgs creates an org owned by the session user; GET lists the
+// user's orgs with their membership role. Both are session-gated.
+app.post('/api/v1/orgs', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  const { name: rawName } = req.body || {};
+  const name = typeof rawName === 'string' ? rawName.trim() : '';
+  if (!name) {
+    return res.status(400).json({ error: 'Bad Request', message: 'A non-empty org name is required.' });
+  }
+  const org = createOrg(sessionUser.id, name);
+  appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'orgs.create', detail: `org_id=${org.id}` });
+  return res.status(201).json({ id: org.id, name: org.name, role: 'owner' });
+});
+
+app.get('/api/v1/orgs', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  return res.json(getUserOrgs(sessionUser.id));
+});
+
+// POST /api/v1/orgs/:id/activate sets the session's active org (members only).
+app.post('/api/v1/orgs/:id/activate', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  const orgId = Number(req.params.id);
+  if (!getOrgRole(orgId, sessionUser.id)) {
+    return res.status(403).json({ error: 'Forbidden', message: 'You are not a member of this org.' });
+  }
+  setSessionOrg(sessionUser.tokenHash, orgId);
+  return res.json({ org_id: orgId });
+});
+
+// GET /api/v1/orgs/:id/members (any member) / POST (owner/admin invite only).
+app.get('/api/v1/orgs/:id/members', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  const orgId = Number(req.params.id);
+  if (!getOrgRole(orgId, sessionUser.id)) {
+    return res.status(403).json({ error: 'Forbidden', message: 'You are not a member of this org.' });
+  }
+  return res.json(getOrgMembers(orgId));
+});
+
+app.post('/api/v1/orgs/:id/members', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  const orgId = Number(req.params.id);
+  const role = getOrgRole(orgId, sessionUser.id);
+  if (!role) {
+    return res.status(403).json({ error: 'Forbidden', message: 'You are not a member of this org.' });
+  }
+  if (role !== 'owner' && role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden', message: 'Only owners and admins can add members.' });
+  }
+  const { email: rawEmail, role: inviteRole } = req.body || {};
+  const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ error: 'Bad Request', message: 'A valid email address is required.' });
+  }
+  if (!ORG_ROLES.includes(inviteRole)) {
+    return res.status(400).json({ error: 'Bad Request', message: `Invalid role: must be one of ${ORG_ROLES.join(', ')}.` });
+  }
+  const target = getUserByEmail(email);
+  if (!target) {
+    return res.status(404).json({ error: 'Not Found', message: 'No account exists for that email.' });
+  }
+  addMember(orgId, target.id, inviteRole);
+  appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'orgs.member_add', detail: `org_id=${orgId}, user_id=${target.id}, role=${inviteRole}` });
+  return res.status(201).json({ user_id: target.id, email: target.email, name: target.name, role: inviteRole });
+});
+
+// GET /api/v1/orgs/:id/keys — the org's masked API keys (any member).
+app.get('/api/v1/orgs/:id/keys', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  const orgId = Number(req.params.id);
+  if (!getOrgRole(orgId, sessionUser.id)) {
+    return res.status(403).json({ error: 'Forbidden', message: 'You are not a member of this org.' });
+  }
+  return res.json(getOrgKeys(orgId));
 });
 
 // ----------------------------------------------------
@@ -499,7 +605,7 @@ app.post('/api/v1/keys/generate', (req, res) => {
   }
 
   try {
-    const newKey = createApiKey(email, tier, sessionUser ? sessionUser.id : null);
+    const newKey = createApiKey(email, tier, sessionUser ? sessionUser.id : null, sessionUser ? sessionUser.orgId : null);
     if (sessionUser) {
       appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'keys.generate', detail: `tier=${tier}` });
     }

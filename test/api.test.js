@@ -1740,6 +1740,166 @@ async function testExport() {
 }
 
 // ------------------------------------------------------------------
+// 13b. Organizations & memberships (Task C2)
+// ------------------------------------------------------------------
+async function testOrgs() {
+  console.log('\n▶ 13b. Organizations (/api/v1/orgs)');
+
+  async function signupCookie(email, name) {
+    const signup = await jpost('/api/v1/auth/signup', { email, password: 'pw-12345678', name });
+    assert.strictEqual(signup.status, 201, 'signup should succeed');
+    const cookie = signup.headers.get('set-cookie');
+    assert.ok(cookie && cookie.includes('sr_session='), 'signup should set the sr_session cookie');
+    return cookie.split(';')[0];
+  }
+
+  async function createOrgAs(cookie, name) {
+    const res = await jpost('/api/v1/orgs', { name }, { cookie });
+    assert.strictEqual(res.status, 201, 'org create should be 201');
+    const body = await res.json();
+    assert.strictEqual(body.role, 'owner');
+    return body;
+  }
+
+  await test('POST /api/v1/orgs creates an org owned by the session user', async () => {
+    const cookie = await signupCookie(`org_owner_${Date.now()}@test.io`, 'Owner');
+    const res = await jpost('/api/v1/orgs', { name: 'Acme Corp' }, { cookie });
+    assert.strictEqual(res.status, 201);
+    const body = await res.json();
+    assert.ok(body.id > 0, 'org id should be positive');
+    assert.strictEqual(body.name, 'Acme Corp');
+    assert.strictEqual(body.role, 'owner');
+  });
+
+  await test('POST /api/v1/orgs rejects an invalid name (400) and no session (401)', async () => {
+    const cookie = await signupCookie(`org_bad_${Date.now()}@test.io`, 'Bad');
+    for (const name of ['', '   ']) {
+      const res = await jpost('/api/v1/orgs', { name }, { cookie });
+      assert.strictEqual(res.status, 400, `name "${name}" should be rejected`);
+    }
+    const anon = await jpost('/api/v1/orgs', { name: 'No Session' });
+    assert.strictEqual(anon.status, 401);
+  });
+
+  await test('GET /api/v1/orgs lists the user orgs with roles; 401 without a session', async () => {
+    const cookie = await signupCookie(`org_list_${Date.now()}@test.io`, 'List');
+    const org = await createOrgAs(cookie, 'Listed Org');
+    const res = await fetch(`${BASE_URL}/api/v1/orgs`, { headers: { cookie } });
+    assert.strictEqual(res.status, 200);
+    const list = await res.json();
+    const mine = list.find((o) => o.org_id === org.id);
+    assert.ok(mine, 'the created org should appear in the list');
+    assert.strictEqual(mine.name, 'Listed Org');
+    assert.strictEqual(mine.role, 'owner');
+    const anon = await fetch(`${BASE_URL}/api/v1/orgs`);
+    assert.strictEqual(anon.status, 401);
+  });
+
+  await test('invite by email; second user activates, lists members and keys', async () => {
+    const ownerEmail = `org_inv_owner_${Date.now()}@test.io`;
+    const memberEmail = `org_inv_member_${Date.now()}@test.io`;
+    const owner = await signupCookie(ownerEmail, 'Owner');
+    const member = await signupCookie(memberEmail, 'Invitee');
+    const org = await createOrgAs(owner, 'Invite Inc');
+
+    const invite = await jpost(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: 'member' }, { cookie: owner });
+    assert.strictEqual(invite.status, 201, 'invite should be 201');
+
+    const activate = await jpost(`/api/v1/orgs/${org.id}/activate`, {}, { cookie: member });
+    assert.strictEqual(activate.status, 200, 'activate should be 200');
+    const activateBody = await activate.json();
+    assert.deepStrictEqual(activateBody, { org_id: org.id });
+
+    const membersRes = await fetch(`${BASE_URL}/api/v1/orgs/${org.id}/members`, { headers: { cookie: member } });
+    assert.strictEqual(membersRes.status, 200);
+    const members = await membersRes.json();
+    assert.ok(members.some((m) => m.email === ownerEmail && m.role === 'owner'), 'owner should be listed');
+    assert.ok(members.some((m) => m.email === memberEmail && m.role === 'member'), 'invitee should be listed');
+
+    const keysRes = await fetch(`${BASE_URL}/api/v1/orgs/${org.id}/keys`, { headers: { cookie: member } });
+    assert.strictEqual(keysRes.status, 200);
+
+    const me = await fetch(`${BASE_URL}/api/v1/auth/me`, { headers: { cookie: member } });
+    assert.strictEqual(me.status, 200);
+    const meBody = await me.json();
+    assert.strictEqual(meBody.org_id, org.id, '/auth/me should expose the active org id');
+  });
+
+  await test('non-members get 403 on members, keys, and activate', async () => {
+    const owner = await signupCookie(`org_nm_owner_${Date.now()}@test.io`, 'Owner');
+    const outsider = await signupCookie(`org_nm_out_${Date.now()}@test.io`, 'Outsider');
+    const org = await createOrgAs(owner, 'Closed Org');
+
+    assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/${org.id}/members`, { headers: { cookie: outsider } })).status, 403);
+    assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/${org.id}/keys`, { headers: { cookie: outsider } })).status, 403);
+    assert.strictEqual((await jpost(`/api/v1/orgs/${org.id}/activate`, {}, { cookie: outsider })).status, 403);
+  });
+
+  await test('a plain member cannot invite (403), the owner can', async () => {
+    const ownerEmail = `org_mem_owner_${Date.now()}@test.io`;
+    const memberEmail = `org_mem_member_${Date.now()}@test.io`;
+    const targetEmail = `org_mem_target_${Date.now()}@test.io`;
+    const owner = await signupCookie(ownerEmail, 'Owner');
+    const member = await signupCookie(memberEmail, 'Member');
+    await signupCookie(targetEmail, 'Target');
+    const org = await createOrgAs(owner, 'Member Test');
+
+    const invited = await jpost(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: 'member' }, { cookie: owner });
+    assert.strictEqual(invited.status, 201);
+
+    const forbidden = await jpost(`/api/v1/orgs/${org.id}/members`, { email: targetEmail, role: 'member' }, { cookie: member });
+    assert.strictEqual(forbidden.status, 403, 'a plain member must not invite');
+
+    const allowed = await jpost(`/api/v1/orgs/${org.id}/members`, { email: targetEmail, role: 'member' }, { cookie: owner });
+    assert.strictEqual(allowed.status, 201);
+  });
+
+  await test('a key generated with an active org carries org_id and appears in org keys', async () => {
+    const ownerEmail = `org_key_owner_${Date.now()}@test.io`;
+    const memberEmail = `org_key_member_${Date.now()}@test.io`;
+    const owner = await signupCookie(ownerEmail, 'Owner');
+    const member = await signupCookie(memberEmail, 'Member');
+    const org = await createOrgAs(owner, 'Key Scoping');
+    await jpost(`/api/v1/orgs/${org.id}/members`, { email: memberEmail, role: 'member' }, { cookie: owner });
+    await jpost(`/api/v1/orgs/${org.id}/activate`, {}, { cookie: member });
+
+    const gen = await jpost('/api/v1/keys/generate', { tier: 'free' }, { cookie: member });
+    assert.strictEqual(gen.status, 200);
+    const genBody = await gen.json();
+    assert.strictEqual(genBody.data.org_id, org.id, 'the generated key should carry the active org_id');
+
+    const keysRes = await fetch(`${BASE_URL}/api/v1/orgs/${org.id}/keys`, { headers: { cookie: member } });
+    const keys = await keysRes.json();
+    assert.ok(keys.some((k) => k.key === `${genBody.data.key.slice(0, 8)}…`), 'the org key list should include the masked generated key');
+
+    const legacy = await jpost('/api/v1/keys/generate', { tier: 'free' }, { cookie: owner });
+    assert.strictEqual(legacy.status, 200);
+    const legacyBody = await legacy.json();
+    assert.strictEqual(legacyBody.data.org_id, null, 'a key generated without an active org stays unowned');
+  });
+
+  await test('invite rejects an unknown email (404) and an invalid role (400)', async () => {
+    const cookie = await signupCookie(`org_404_${Date.now()}@test.io`, 'Owner');
+    const org = await createOrgAs(cookie, '404 Org');
+
+    const missing = await jpost(`/api/v1/orgs/${org.id}/members`, { email: 'nobody-unknown@nowhere.io', role: 'member' }, { cookie });
+    assert.strictEqual(missing.status, 404, 'unknown invitee should 404');
+
+    const badRole = await jpost(`/api/v1/orgs/${org.id}/members`, { email: 'nobody-unknown@nowhere.io', role: 'superadmin' }, { cookie });
+    assert.strictEqual(badRole.status, 400, 'invalid role should 400');
+  });
+
+  await test('all org endpoints require a session (401)', async () => {
+    assert.strictEqual((await jpost('/api/v1/orgs', { name: 'X' })).status, 401);
+    assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs`)).status, 401);
+    assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/1/members`)).status, 401);
+    assert.strictEqual((await fetch(`${BASE_URL}/api/v1/orgs/1/keys`)).status, 401);
+    assert.strictEqual((await jpost('/api/v1/orgs/1/activate', {})).status, 401);
+    assert.strictEqual((await jpost('/api/v1/orgs/1/members', { email: 'a@b.io', role: 'member' })).status, 401);
+  });
+}
+
+// ------------------------------------------------------------------
 // 14. Rate limiting
 // ------------------------------------------------------------------
 async function testRateLimit() {
@@ -1905,6 +2065,7 @@ async function main() {
     await testWebhookSingleSecret();
     await testSeoEndpoints();
     await testExport();
+    await testOrgs();
     await testRateLimit();
   } finally {
     await stopServer();

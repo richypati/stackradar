@@ -90,6 +90,7 @@ export interface SessionUserRow {
   token_hash: string;
   user_id: number;
   expires_at: string;
+  org_id: number | null;
   email: string;
   name: string | null;
 }
@@ -242,7 +243,7 @@ export async function getAuditLogs(env: Env, emailOrUserId: string | number, lim
 
 export async function getUserBySessionTokenHash(env: Env, tokenHash: string): Promise<SessionUserRow | null> {
   const row = (await env.DB.prepare(
-    `SELECT s.token_hash, s.user_id, s.expires_at, u.email, u.name
+    `SELECT s.token_hash, s.user_id, s.expires_at, s.org_id, u.email, u.name
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`
   )
@@ -295,15 +296,16 @@ function assertOrgRole(role: string): asserts role is OrgRole {
 /**
  * Create an org owned by `ownerUserId` and seed the owner membership row in the
  * same call. The returned record carries `role: "owner"` for the creator.
+ *
+ * Both inserts run inside a single D1 batch (one transaction), so a failure
+ * between them rolls back — an org can never be left without its owner.
  */
 export async function createOrg(env: Env, ownerUserId: number, name: string): Promise<OrgRecord> {
-  const info = await env.DB.prepare("INSERT INTO organizations (name, owner_user_id) VALUES (?, ?)")
-    .bind(name, ownerUserId)
-    .run();
-  const id = Number(info.meta.last_row_id);
-  await env.DB.prepare("INSERT INTO memberships (user_id, org_id, role) VALUES (?, ?, 'owner')")
-    .bind(ownerUserId, id)
-    .run();
+  const results = await env.DB.batch([
+    env.DB.prepare("INSERT INTO organizations (name, owner_user_id) VALUES (?, ?)").bind(name, ownerUserId),
+    env.DB.prepare("INSERT INTO memberships (user_id, org_id, role) VALUES (?, last_insert_rowid(), 'owner')").bind(ownerUserId),
+  ]);
+  const id = Number((results[0] as { meta: { last_row_id: number } }).meta.last_row_id);
   return { id, name, owner_user_id: ownerUserId, role: "owner" };
 }
 

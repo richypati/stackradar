@@ -30,6 +30,14 @@ import {
   getCachedAnalyses,
   verifyEmailToken,
   setUserEmailVerified,
+  createOrg,
+  addMember,
+  getOrgMembers,
+  getUserOrgs,
+  getOrgRole,
+  getOrgKeys,
+  setSessionOrg,
+  ORG_ROLES,
   type ApiKeyRecord,
 } from "./lib/db";
 import {
@@ -501,7 +509,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
     }
     const keys = await getUserKeys(env, sessionUser.id);
-    return jsonResponse(200, { id: sessionUser.id, email: sessionUser.email, name: sessionUser.name, keys });
+    return jsonResponse(200, { id: sessionUser.id, email: sessionUser.email, name: sessionUser.name, org_id: sessionUser.orgId, keys });
   }
 
   if (pathname === "/api/v1/auth/audit") {
@@ -512,6 +520,116 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     }
     const rows = await getAuditLogs(env, sessionUser.id);
     return jsonResponse(200, { success: true, count: rows.length, data: rows });
+  }
+
+  // ----- Organizations & teams (Task C2) -----
+  // POST /api/v1/orgs creates an org owned by the session user; GET lists the
+  // user's orgs with their membership role. Both are session-gated.
+  if (pathname === "/api/v1/orgs") {
+    const sessionUser = await getSessionUser(request, env);
+    if (!sessionUser) {
+      return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
+    }
+    if (method === "POST") {
+      const body = await readJson(request);
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (!name) {
+        return jsonResponse(400, { error: "Bad Request", message: "A non-empty org name is required." });
+      }
+      const org = await createOrg(env, sessionUser.id, name);
+      await appendAuditLog(env, {
+        userId: sessionUser.id,
+        email: sessionUser.email,
+        action: "orgs.create",
+        detail: `org_id=${org.id}`,
+      });
+      return jsonResponse(201, { id: org.id, name: org.name, role: "owner" });
+    }
+    if (method === "GET") {
+      const orgs = await getUserOrgs(env, sessionUser.id);
+      return jsonResponse(200, orgs);
+    }
+    return notFound(request);
+  }
+
+  // POST /api/v1/orgs/:id/activate sets the session's active org (members only).
+  const orgActivateMatch = pathname.match(/^\/api\/v1\/orgs\/(\d+)\/activate$/);
+  if (orgActivateMatch) {
+    if (method !== "POST") return notFound(request);
+    const sessionUser = await getSessionUser(request, env);
+    if (!sessionUser) {
+      return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
+    }
+    const orgId = Number(orgActivateMatch[1]);
+    if (!(await getOrgRole(env, orgId, sessionUser.id))) {
+      return jsonResponse(403, { error: "Forbidden", message: "You are not a member of this org." });
+    }
+    await setSessionOrg(env, sessionUser.tokenHash, orgId);
+    return jsonResponse(200, { org_id: orgId });
+  }
+
+  // GET /api/v1/orgs/:id/members (any member) / POST (owner/admin invite only).
+  const orgMembersMatch = pathname.match(/^\/api\/v1\/orgs\/(\d+)\/members$/);
+  if (orgMembersMatch) {
+    const sessionUser = await getSessionUser(request, env);
+    if (!sessionUser) {
+      return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
+    }
+    const orgId = Number(orgMembersMatch[1]);
+    const role = await getOrgRole(env, orgId, sessionUser.id);
+    if (!role) {
+      return jsonResponse(403, { error: "Forbidden", message: "You are not a member of this org." });
+    }
+    if (method === "GET") {
+      const members = await getOrgMembers(env, orgId);
+      return jsonResponse(200, members);
+    }
+    if (method === "POST") {
+      if (role !== "owner" && role !== "admin") {
+        return jsonResponse(403, { error: "Forbidden", message: "Only owners and admins can add members." });
+      }
+      const body = await readJson(request);
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      const inviteRole = typeof body.role === "string" ? body.role : "";
+      if (!email || !email.includes("@")) {
+        return jsonResponse(400, { error: "Bad Request", message: "A valid email address is required." });
+      }
+      if (!(ORG_ROLES as readonly string[]).includes(inviteRole)) {
+        return jsonResponse(400, {
+          error: "Bad Request",
+          message: `Invalid role: must be one of ${ORG_ROLES.join(", ")}.`,
+        });
+      }
+      const target = await getUserByEmail(env, email);
+      if (!target) {
+        return jsonResponse(404, { error: "Not Found", message: "No account exists for that email." });
+      }
+      await addMember(env, orgId, target.id, inviteRole);
+      await appendAuditLog(env, {
+        userId: sessionUser.id,
+        email: sessionUser.email,
+        action: "orgs.member_add",
+        detail: `org_id=${orgId}, user_id=${target.id}, role=${inviteRole}`,
+      });
+      return jsonResponse(201, { user_id: target.id, email: target.email, name: target.name, role: inviteRole });
+    }
+    return notFound(request);
+  }
+
+  // GET /api/v1/orgs/:id/keys — the org's masked API keys (any member).
+  const orgKeysMatch = pathname.match(/^\/api\/v1\/orgs\/(\d+)\/keys$/);
+  if (orgKeysMatch) {
+    if (method !== "GET") return notFound(request);
+    const sessionUser = await getSessionUser(request, env);
+    if (!sessionUser) {
+      return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
+    }
+    const orgId = Number(orgKeysMatch[1]);
+    if (!(await getOrgRole(env, orgId, sessionUser.id))) {
+      return jsonResponse(403, { error: "Forbidden", message: "You are not a member of this org." });
+    }
+    const keys = await getOrgKeys(env, orgId);
+    return jsonResponse(200, keys);
   }
 
   // ----- Accounts: OIDC SSO (config-driven, see oidcConfigured) -----
@@ -684,7 +802,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     }
 
     try {
-      const newKey = await createApiKey(env, email, tier, sessionUser?.id ?? null);
+      const newKey = await createApiKey(env, email, tier, sessionUser?.id ?? null, sessionUser?.orgId ?? null);
       if (sessionUser) {
         await appendAuditLog(env, {
           userId: sessionUser.id,
