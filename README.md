@@ -46,6 +46,8 @@ StackRadar is an autonomous B2B SaaS platform that performs real-time technology
 
 Production runs on Cloudflare Workers: **https://stackradar.stackradarapp.workers.dev**
 
+> **Runtime strategy (Phase 5):** the Cloudflare Worker is the **single production runtime**; the Express/Node build is the **dev/test harness** and optional self-host. The cross-runtime **contract suite** (`test/contract.test.js`) boots both and gates runtime parity. New features land in `workers/` first. See [`docs/runtime-strategy.md`](docs/runtime-strategy.md) and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
 ---
 
 ## 🚀 Quickstart Local Setup

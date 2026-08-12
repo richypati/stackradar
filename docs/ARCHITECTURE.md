@@ -35,7 +35,7 @@ At a glance:
 - **Secondary interfaces:** SEO/SSR HTML report pages (`/report/:domain`), `sitemap.xml`, `robots.txt`, `feed.xml`, and dynamic SVG badges (`/api/v1/badge/:domain.svg`).
 - **Frontend:** vanilla HTML/CSS/JS SPA-style pages served statically (home scanner, batch exporter, visitor feed, alerts dashboard, docs, dev portal).
 - **Production host:** Cloudflare Workers + D1 (SQLite) — `https://stackradar.stackradarapp.workers.dev`
-- **Alternative host:** a Node/Express build that can run on Render, Docker, or anywhere Node runs.
+- **Dev/test host:** a Node/Express build used as the local development + test harness (can also self-host on Render, Docker, or anywhere Node runs). See [runtime-strategy.md](runtime-strategy.md) for the single-runtime decision.
 
 ```
                         ┌──────────────────────────────────────────┐
@@ -76,13 +76,13 @@ StackRadar is deliberately built **twice**, sharing the same domain concepts, AP
 | **Static assets** | Workers Static Assets (binding `ASSETS`, `./public`) | `express.static('public')` |
 | **Cron** | 2 Cloudflare cron triggers (`*/30`, hourly) | Render background worker + `setInterval` loops |
 | **Deploy target** | `wrangler deploy` → `*.workers.dev` | `render.yaml` / Dockerfile |
-| **Data model** | **7** tables (incl. `stack_changes`, `webhook_logs`) | **5** tables |
-| **Signature catalog** | **56** tech matchers | **36** tech matchers |
+| **Data model** | **11** tables (incl. `rate_limits`, `users`, `sessions`, `audit_logs`) | **10** tables (all but `rate_limits`) |
+| **Signature catalog** | **311** tech matchers | **311** tech matchers (exact parity) |
 | **Alerts engine** | ✅ full (snapshot diffing, change history) | partial (track/list only) |
 | **Admin dashboards** | ✅ `system/usage|requests|latency|webhooks` | `system/stats` only |
-| **Best used for** | zero-ops global edge hosting | local development, tests, self-hosting |
+| **Best used for** | zero-ops global edge hosting (production) | local development, tests, self-hosting |
 
-> **Mental model:** the Worker is the **canonical, feature-complete** product. The Express app is a **parallel port** of the same product — it is what `npm test` runs against locally (see [§11](#11-testing--ci)) and can be self-hosted on Render/Docker. Features added in v6.x (stack-change alerts, webhook logging, live dashboards) landed on the Worker first.
+> **Mental model:** the Worker is the **canonical, single production runtime**. The Express app is a **dev/test harness** — it is what `npm test` runs against locally and can be self-hosted on Render/Docker — kept behaviorally equal to the Worker by the **contract suite** (`test/contract.test.js`, Task 5.2), which boots both runtimes and asserts route/error/field parity. Features are gated by the contract suite and land on the Worker first. See [runtime-strategy.md](runtime-strategy.md).
 
 ---
 
@@ -98,9 +98,9 @@ stackradar/
 ├── docs/
 │   └── ARCHITECTURE.md        ← this document
 ├── lib/                       Express business logic (CommonJS)
-│   ├── db.js                  better-sqlite3 schema + all queries (5 tables)
+│   ├── db.js                  better-sqlite3 schema + all queries (10 tables)
 │   ├── prober.js              domain analysis pipeline
-│   ├── signatures.js          tech fingerprint catalog (36 matchers)
+│   ├── signatures.js          tech fingerprint catalog (311 matchers)
 │   ├── seo.js                 report HTML, sitemap, robots, RSS, badge SVG
 │   ├── payments.js            Stripe checkout + LemonSqueezy HMAC + email
 │   └── monitor.js             maintenance cycle (cache purge + warm)
@@ -121,25 +121,26 @@ stackradar/
 │   └── prod_cron.js           60-min production cron loop
 ├── test/                      Express test suites (see §11)
 │   ├── app.test.js            unit tests (SSRF, normalize, signatures, XSS, DB path)
-│   ├── lib.test.js            library unit suite (32 tests)
-│   ├── stripe.test.js         mocked Stripe checkout suite (6 tests)
-│   └── api.test.js            full API integration suite (41 tests)
+│   ├── lib.test.js            library unit suite
+│   ├── stripe.test.js         mocked Stripe checkout suite
+│   ├── api.test.js            full API integration suite
+│   └── contract.test.js       cross-runtime parity gate (boots Express + Worker)
 └── workers/                   ★ PRODUCTION implementation (TypeScript)
     ├── wrangler.toml          Worker config (name, D1 binding, crons, assets)
-    ├── schema.sql             D1 schema (7 tables)
-    ├── migrations/            0000_init.sql, 0001_phase3_growth.sql
+    ├── schema.sql             D1 schema (11 tables)
+    ├── migrations/            0000_init, 0001_phase3_growth, 0002_rate_limits, 0003_owner, 0004_accounts
     ├── src/
     │   ├── index.ts           fetch() + scheduled() entrypoints
     │   ├── routes.ts          handleApi: route table + auth middleware
     │   └── lib/
     │       ├── db.ts          D1 access layer
     │       ├── prober.ts      analysis pipeline
-    │       ├── signatures.ts  56 tech matchers
+    │       ├── signatures.ts  311 tech matchers
     │       ├── seo.ts         SSR renderers
     │       ├── payments.ts    Stripe + LemonSqueezy
     │       ├── alerts.ts      stack-change detection (diff + log)
     │       └── maintenance.ts cron jobs
-    └── test/                  vitest + miniflare tests (25 tests)
+    └── test/                  vitest + miniflare tests (13 files / 103 tests)
 ```
 
 ---
@@ -171,7 +172,7 @@ stackradar/
 └────────┬───────────┘
          │ headers + HTML
          ▼
-┌────────────────────┐   56 matchers (Worker) / 36 (Express): headers OR
+┌────────────────────┐   311 matchers (both runtimes): headers OR
 │ 5. matchSignatures │   HTML regex per tech, each with $/mo estimate
 └────────┬───────────┘
          │ detected tech list
@@ -299,7 +300,7 @@ Usage is incremented **after** a successful analysis; monthly quota resets when 
 | `routes.ts` | Every API/SEO endpoint + auth middleware + JSON/HTML/XML/SVG responses |
 | `lib/db.ts` | All D1 access: keys, cache, request/visitor/webhook logs, tracked domains, stack changes, stats & admin queries |
 | `lib/prober.ts` | The analysis pipeline (§4) |
-| `lib/signatures.ts` | 56 tech fingerprint matchers with category, confidence, `estimated_cost` |
+| `lib/signatures.ts` | 311 tech fingerprint matchers with category, confidence, `estimated_cost` |
 | `lib/seo.ts` | Report HTML, sitemap.xml, robots.txt, feed.xml, badge SVG, `POPULAR_DOMAINS` |
 | `lib/payments.ts` | Stripe Checkout session creation, LemonSqueezy HMAC verify, tier config, activation email |
 | `lib/alerts.ts` | Competitor change detection: `diffStacks` + `checkTrackedDomainForChanges` (snapshot → diff → log) |
@@ -353,9 +354,9 @@ Key differences from the Worker:
 
 | Module | Notes |
 |---|---|
-| `lib/db.js` | `better-sqlite3` schema + queries (**5 tables**) |
-| `lib/prober.js` | analysis pipeline (same algorithm; also emits legacy `contact_emails`) |
-| `lib/signatures.js` | 36 matchers |
+| `lib/db.js` | `better-sqlite3` schema + queries (**10 tables**) |
+| `lib/prober.js` | analysis pipeline (same algorithm, same 17-field `AnalysisResult`; legacy `contact_emails` removed — `ANALYSIS_FIELDS` is the field contract) |
+| `lib/signatures.js` | 311 matchers (parity with Worker) |
 | `lib/seo.js` | same renderers as Worker |
 | `lib/payments.js` | same Stripe/LemonSqueezy logic |
 | `lib/monitor.js` | `runMaintenanceCycle`: purge expired cache + warm top-5 `POPULAR_DOMAINS` |
@@ -385,7 +386,7 @@ render.yaml
 
 ## 7. Data Model
 
-Both implementations share the same core schema. **The Worker adds two tables** (`stack_changes`, `webhook_logs`) for the alerting + webhook-tracking features. SQLite/D1 have no enforced foreign keys — relationships are logical, by `key` / `user_email` / `domain`.
+Both implementations share the same core schema. **The Worker has one extra table** (`rate_limits`, migration `0002`); all other tables exist in both runtimes. SQLite/D1 have no enforced foreign keys — relationships are logical, by `key` / `user_email` / `domain`.
 
 ```mermaid
 erDiagram
@@ -450,6 +451,31 @@ erDiagram
         INTEGER status
         DATETIME created_at
     }
+    users {
+        INTEGER id PK
+        TEXT email UK
+        TEXT password_hash
+        TEXT name
+        DATETIME created_at
+    }
+    sessions {
+        TEXT token_hash PK
+        INTEGER user_id FK "→ users.id"
+        DATETIME expires_at
+    }
+    audit_logs {
+        INTEGER id PK
+        INTEGER user_id
+        TEXT email
+        TEXT action
+        TEXT detail
+        DATETIME created_at
+    }
+    rate_limits {
+        TEXT scope PK
+        INTEGER count
+        INTEGER window_start
+    }
 ```
 
 | Table | Purpose | Available in |
@@ -458,9 +484,13 @@ erDiagram
 | `domain_cache` | 24h analysis cache (JSON per domain) | both |
 | `request_logs` | Per-request latency & status audit trail | both |
 | `visitor_logs` | Visitor activity feed for `/radar.html` (visitor IP + domain + page path + estimated spend) | both |
-| `tracked_domains` | Competitor alert subscriptions (+ `stack_snapshot`, `webhook_url` in Worker) | both (Worker richer) |
-| `stack_changes` | Detected tech added/removed events | Worker only |
-| `webhook_logs` | Webhook delivery outcomes | Worker only |
+| `tracked_domains` | Competitor alert subscriptions (+ `stack_snapshot`, `webhook_url`) | both |
+| `stack_changes` | Detected tech added/removed events | both |
+| `webhook_logs` | Webhook delivery outcomes | both |
+| `users` | OIDC/accounts: email + password hash | both |
+| `sessions` | OIDC session tokens (token hash → user) | both |
+| `audit_logs` | Account/security audit trail | both |
+| `rate_limits` | Sliding-window rate limiting (key generation, payment webhooks) | Worker only |
 
 **Quota map** (`TIER_QUOTAS`):
 
@@ -566,35 +596,41 @@ graph LR
        /  UI flows \       10 Puppeteer stages (scan, batch, radar, alerts,
       /  in browser \      docs, dashboard, checkout, badge, report)
      ────────────────
-     / API integration \   test/api.test.js   41 tests
-    /  every endpoint,    \  boot real server, isolated temp DB,
-   /  401/429/rate-limit   \ auth paths, webhook payloads
+     /  contract \         test/contract.test.js   3 tests
+    /   cross-runtime \    boots Express + Worker (wrangler dev),
+   /   parity gate    \    asserts route/error/field parity
   ──────────────────────────
- /   Stripe (mocked)   \    test/stripe.test.js   6 tests
+     / API integration \   test/api.test.js   97 tests
+    /  every endpoint,    \  boot real server, isolated temp DB,
+   /  401/429/rate-limit   \ auth paths, webhook payloads, export
+  ──────────────────────────
+ /   Stripe (mocked)   \    test/stripe.test.js   12 tests
 /    https.request stub \  per-tier pricing, auth, metadata, errors
 ───────────────────────────
-/     lib units        \    test/lib.test.js   32 tests
+/     lib units        \    test/lib.test.js   41 tests
 /  db, seo, payments,  \  cache TTL, HMAC, generators, SSRF guards
-/  signatures, prober   \
+/  signatures, prober,  \
+/  scheduled export     \
 ───────────────────────────
 /      core units       \    test/app.test.js   5 tests
 /   SSRF, normalize,    \
 /   signatures, XSS, DB  \
 ───────────────────────────
-      workers/ vitest + miniflare   (25 tests, TS port)
+      workers/ vitest + miniflare   (13 files / 103 tests, TS port)
 ```
 
-**Express suite** (`npm test`, exit 0 = green, **94 tests**):
+**Express suite** (`npm test`, exit 0 = green, **168 tests**):
 
 | Suite | File | Count | What it covers |
 |---|---|---|---|
 | Core units | `test/app.test.js` | 5 | SSRF safety, domain normalization, signature matching, XSS escaping, DB path resolution |
-| Library units | `test/lib.test.js` | 32 | key lifecycle/quota/cache/visitors/alerts, all SEO generators, payments (email/HMAC), full signature matcher, prober guards |
-| Stripe | `test/stripe.test.js` | 6 | mocked `createStripeCheckoutSession`: per-tier amounts, subscription mode, auth, metadata, error paths |
-| API integration | `test/api.test.js` | 41 | boots the real server: every route, 401/429, rate-limit, batch cap, webhooks, badge fallback, SEO endpoints |
+| Library units | `test/lib.test.js` | 41 | key lifecycle/quota/cache/visitors/alerts, all SEO generators, payments (email/HMAC), full signature matcher, prober guards, scheduled export |
+| Stripe | `test/stripe.test.js` | 12 | mocked `createStripeCheckoutSession`: per-tier amounts, subscription mode, auth, metadata, error paths |
+| API integration | `test/api.test.js` | 97 | boots the real server: every route, 401/429, rate-limit, batch cap, webhooks, badge fallback, SEO endpoints, export |
+| Contract parity | `test/contract.test.js` | 3 | boots Express + Worker (isolated temp DB/D1): route behavior, error shapes, exact `AnalysisResult` field set |
 | UI E2E | `scripts/full_e2e_suite.js` | 10 stages | headless-Chrome walkthrough of every primary user flow |
 
-**Workers suite** (`workers/ npm test`): vitest + `@cloudflare/vitest-pool-workers` (miniflare), 8 files / **25 tests**.
+**Workers suite** (`workers/ npm test`): vitest + `@cloudflare/vitest-pool-workers` (miniflare), 13 files / **103 tests** — incl. prober accuracy, accounts/OIDC, rate limiting, and scheduled-export suites.
 
 ### 11.2 CI pipeline (`.github/workflows/ci.yml`)
 
@@ -638,16 +674,21 @@ flowchart LR
 
 ## 13. Known Drift Between Implementations
 
-These are intentional or accepted differences today — worth knowing when reading the code:
+These are intentional or accepted differences today — worth knowing when reading the code. **The contract suite** (`test/contract.test.js`) boots both runtimes on every `npm test` and treats these as allowed drift (commented in the file); anything not listed here must be parity-gated. See [runtime-strategy.md](runtime-strategy.md) for the reconciliation timeline.
 
-1. **Schema**: Express has 5 tables; Worker has 7 (`stack_changes`, `webhook_logs`).
-2. **Signature catalog**: Express 36 matchers vs Worker 56.
-3. **Alerts**: Worker has full snapshot-diffing + change history; Express only tracks/lists domains.
-4. **Admin endpoints**: Worker exposes `/api/v1/system/{usage,requests,latency,webhooks}`; Express has `/stats` only.
-5. **Rate limiting**: Express uses IP rate limiting; Worker enforces per-key quotas only.
-6. **Port normalization**: `normalizeDomain` strips ports in the Express build (fixed in `1c1f5b2`); the Worker build does **not** yet strip ports.
-7. **Cache expiry**: the ISO-vs-`CURRENT_TIMESTAMP` comparison bug was fixed in the Express `lib/db.js` (`1c1f5b2`); the Worker uses ISO comparisons and was never affected.
-8. **`contact_emails`**: removed from the product in v6.1.0; the Worker never emitted it and the Express `lib/prober.js` no longer emits it (aligned by the Task 5.2 review; `ANALYSIS_FIELDS` in both probers is the field contract).
+1. **Rate limiting**: Express uses in-memory `express-rate-limit` (per-IP: analyze 60/min, key generation 20/hr, webhooks 50/hr); the Worker enforces per-key quotas plus a sliding-window `rate_limits` table (D1) on key generation and payment webhooks.
+2. **`/api/v1/alerts/changes`**: Worker-only (full stack-change history); Express returns 404 (track/list only — alerts engine not yet ported in full).
+3. **Admin endpoints**: Worker exposes `/api/v1/system/{usage,requests,latency,webhooks}`; Express has `/stats` only.
+4. **`DELETE /api/v1/keys/verify`**: Express's loose `/keys/:id` route returns 401; the Worker's `^\d+$` regex returns 404 (tracked validation nit).
+5. **`.html` explicit paths** (e.g. `/index.html`, `/dashboard.html`): Cloudflare static assets 307→clean URL vs Express 200. Platform default — changing it would alter production asset behavior, so it is intentionally asymmetric.
+6. **Schema**: Express has 10 of the Worker's 11 tables; the only gap is `rate_limits` (migration `0002`).
+
+### Resolved drift (no longer applicable)
+
+- **Signature catalog**: Express was 36 vs Worker 56 → now **311 = 311** (exact parity).
+- **Port normalization**: `normalizeDomain` in both runtimes now strips ports (Worker fixed after `1c1f5b2`).
+- **Cache expiry**: the ISO-vs-`CURRENT_TIMESTAMP` comparison bug was fixed in the Express `lib/db.js` (`1c1f5b2`); the Worker uses ISO comparisons and was never affected.
+- **`contact_emails`**: removed from the product in v6.1.0; the Worker never emitted it and the Express `lib/prober.js` no longer emits it (Task 5.2 review; `ANALYSIS_FIELDS` exported by both probers is the field contract).
 
 ---
 
@@ -667,4 +708,4 @@ These are intentional or accepted differences today — worth knowing when readi
 
 ---
 
-*StackRadar v6.2.1 — cloud-agnostic by design: one domain-intelligence engine, two runtimes, one API.*
+*StackRadar v6.2.1 — one product, one production runtime (Cloudflare Worker), one dev/test harness (Express), one contract suite keeping them equal.*
