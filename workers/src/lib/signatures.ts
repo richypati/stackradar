@@ -2276,6 +2276,564 @@ export const SIGNATURES: TechSignature[] = [
     headers: {},
     source: 'vendor docs',
     evidence: ['cdn.builder.io/api/v1', 'builder.io']
+  },
+
+  // Static Site Generators
+  {
+    name: 'Gatsby',
+    category: 'SSG',
+    icon: 'gatsby',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/gatsby/, /___gatsby/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['___gatsby', 'gatsby']
+  },
+  {
+    name: 'Eleventy (11ty)',
+    category: 'SSG',
+    icon: 'eleventy',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/eleventy\.dev/, /11ty\.dev/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['11ty.dev', 'eleventy']
+  },
+  {
+    name: 'Hugo',
+    category: 'SSG',
+    icon: 'hugo',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/hugo/, /<meta name="generator" content="Hugo/i],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['<meta name="generator" content="Hugo 0.120">', 'hugo']
+  },
+  {
+    name: 'Jekyll',
+    category: 'SSG',
+    icon: 'jekyll',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/jekyll/, /<meta name="generator" content="Jekyll/i],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['<meta name="generator" content="Jekyll v4">', 'jekyll']
+  },
+  {
+    name: 'MkDocs',
+    category: 'SSG',
+    icon: 'mkdocs',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/mkdocs/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['mkdocs.org', 'mkdocs']
+  },
+  {
+    name: 'VitePress',
+    category: 'SSG',
+    icon: 'vitepress',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/vitepress/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['vitepress.dev', 'vitepress']
+  },
+  {
+    name: 'VuePress',
+    category: 'SSG',
+    icon: 'vuepress',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/vuepress/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['vuepress', 'vuepress.vuejs.org']
+  },
+  {
+    name: 'RedwoodJS',
+    category: 'SSG',
+    icon: 'redwoodjs',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/redwoodjs/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['redwoodjs.com', 'redwood']
+  },
+  {
+    name: 'Craft CMS',
+    category: 'CMS',
+    icon: 'craft',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/craftcms/, /craftelements/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['craftcms.com']
+  },
+  {
+    name: 'Sitecore',
+    category: 'CMS',
+    icon: 'sitecore',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/sitecore/],
+    headers: { 'x-sitecore-layout': /.*/ },
+    source: 'public response headers + vendor docs',
+    evidence: ['sitecore', 'x-sitecore-layout']
+  },
+
+  // Frontend Frameworks & Libraries (fill gaps)
+  {
+    name: 'SolidJS',
+    category: 'Frontend Framework',
+    icon: 'solidjs',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/solid-js/, /solidjs/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['solid-js', 'solidjs.com']
+  },
+  {
+    name: 'Preact',
+    category: 'Frontend Framework',
+    icon: 'preact',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/preact/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['preactjs.com', 'preact']
+  },
+  {
+    name: 'Ember',
+    category: 'Frontend Framework',
+    icon: 'ember',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/ember\.js/, /ember-data/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['ember.js', 'ember-data']
+  },
+  {
+    name: 'Backbone',
+    category: 'Frontend Framework',
+    icon: 'backbone',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/backbone\.js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['backbone.js', 'backbonejs.org']
+  },
+  {
+    name: 'jQuery',
+    category: 'Frontend Library',
+    icon: 'jquery',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/jquery[-_.](?:min\.)?js/, /jquery\.com/, /\$\.ajax/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['jquery.min.js', 'jquery-3.7.1.min.js']
+  },
+  {
+    name: 'Lit',
+    category: 'Frontend Framework',
+    icon: 'lit',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/lit-html/, /lit-element/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['lit.dev', 'lit-html']
+  },
+  {
+    name: 'Qwik',
+    category: 'Frontend Framework',
+    icon: 'qwik',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/qwik/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['qwik.dev', 'qwik']
+  },
+  {
+    name: 'Polymer',
+    category: 'Frontend Framework',
+    icon: 'polymer',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/polymer/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['polymer-project.org', 'polymer']
+  },
+  {
+    name: 'Stencil',
+    category: 'Frontend Framework',
+    icon: 'stencil',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/stencil\.core/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['stencil.core', 'stenciljs.com']
+  },
+  {
+    name: 'Mithril',
+    category: 'Frontend Framework',
+    icon: 'mithril',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/mithril/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['mithril.js', 'mithril.js.org']
+  },
+  {
+    name: 'Dojo',
+    category: 'Frontend Framework',
+    icon: 'dojo',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/dojo\.js/, /dojotoolkit/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['dojo.js', 'dojotoolkit.org']
+  },
+  {
+    name: 'Aurelia',
+    category: 'Frontend Framework',
+    icon: 'aurelia',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/aurelia/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['aurelia.io', 'aurelia']
+  },
+
+  // JavaScript Libraries
+  {
+    name: 'Lodash',
+    category: 'JavaScript Library',
+    icon: 'lodash',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/lodash/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['lodash.min.js', 'lodash.com']
+  },
+  {
+    name: 'moment.js',
+    category: 'JavaScript Library',
+    icon: 'moment',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/moment\.js/, /moment-with-locales/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['moment.min.js', 'moment-with-locales.min.js']
+  },
+  {
+    name: 'dayjs',
+    category: 'JavaScript Library',
+    icon: 'dayjs',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/dayjs/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['dayjs.min.js', 'day.js.org']
+  },
+  {
+    name: 'Axios',
+    category: 'JavaScript Library',
+    icon: 'axios',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/axios/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['axios.min.js', 'axios-http.com']
+  },
+  {
+    name: 'SWR',
+    category: 'JavaScript Library',
+    icon: 'swr',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/swr/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['swr.vercel.app', 'useSWR']
+  },
+  {
+    name: 'React Query',
+    category: 'JavaScript Library',
+    icon: 'reactquery',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/react-query/, /tanstack\.com\/query/, /@tanstack\/react-query/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['@tanstack/react-query', 'tanstack.com/query']
+  },
+  {
+    name: 'Redux',
+    category: 'JavaScript Library',
+    icon: 'redux',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/redux/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['redux.js', 'reduxjs.org']
+  },
+  {
+    name: 'Zustand',
+    category: 'JavaScript Library',
+    icon: 'zustand',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/zustand/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['zustand', 'zustand-demo']
+  },
+  {
+    name: 'MobX',
+    category: 'JavaScript Library',
+    icon: 'mobx',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/mobx/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['mobx.js', 'mobx.js.org']
+  },
+  {
+    name: 'Jotai',
+    category: 'JavaScript Library',
+    icon: 'jotai',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/jotai/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['jotai.org', 'jotai']
+  },
+  {
+    name: 'D3.js',
+    category: 'JavaScript Library',
+    icon: 'd3',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/d3\.(?:v\d+\.)?(?:min\.)?js/, /d3js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['d3.min.js', 'd3js.org']
+  },
+  {
+    name: 'Chart.js',
+    category: 'JavaScript Library',
+    icon: 'chartjs',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/chart\.js/, /chartjs/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['chart.js', 'chartjs.org']
+  },
+  {
+    name: 'GSAP',
+    category: 'JavaScript Library',
+    icon: 'gsap',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/gsap/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['gsap.min.js', 'greensock.com']
+  },
+  {
+    name: 'Three.js',
+    category: 'JavaScript Library',
+    icon: 'threejs',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/three\.(?:min\.)?js/, /threejs/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['three.min.js', 'threejs.org']
+  },
+
+  // Backend Frameworks & Servers
+  {
+    name: 'Express',
+    category: 'Backend Framework',
+    icon: 'express',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'x-powered-by': /Express/i },
+    source: 'public response headers',
+    evidence: ['x-powered-by: Express']
+  },
+  {
+    name: 'PHP',
+    category: 'Backend Framework',
+    icon: 'php',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'x-powered-by': /PHP\/[0-9.]+/i },
+    source: 'public response headers',
+    evidence: ['x-powered-by: PHP/8.2']
+  },
+  {
+    name: 'ASP.NET',
+    category: 'Backend Framework',
+    icon: 'dotnet',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'x-aspnet-version': /.*/, 'x-powered-by': /ASP\.NET/i },
+    source: 'public response headers',
+    evidence: ['x-aspnet-version: 4.0.30319', 'x-powered-by: ASP.NET']
+  },
+  {
+    name: 'Ruby on Rails',
+    category: 'Backend Framework',
+    icon: 'rails',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/csrf-param/, /csrf-token/],
+    headers: { 'x-runtime': /.*/, 'x-powered-by': /Phusion Passenger/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['x-runtime: 0.012', 'csrf-param', 'x-powered-by: Phusion Passenger']
+  },
+  {
+    name: 'Laravel',
+    category: 'Backend Framework',
+    icon: 'laravel',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/laravel_session/, /csrf-token/],
+    headers: { 'x-powered-by': /Laravel/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['x-powered-by: Laravel', 'laravel_session']
+  },
+  {
+    name: 'Django',
+    category: 'Backend Framework',
+    icon: 'django',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/csrfmiddlewaretoken/],
+    headers: { 'server': /WSGIServer/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['csrfmiddlewaretoken', 'server: WSGIServer/0.2']
+  },
+  {
+    name: 'Flask',
+    category: 'Backend Framework',
+    icon: 'flask',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/flask/],
+    headers: { 'server': /Werkzeug/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['server: Werkzeug/2.3', 'flask']
+  },
+  {
+    name: 'Nginx',
+    category: 'Web Server',
+    icon: 'nginx',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /nginx\/?[0-9.]*/i },
+    source: 'public response headers',
+    evidence: ['server: nginx/1.24.0']
+  },
+  {
+    name: 'Apache HTTP Server',
+    category: 'Web Server',
+    icon: 'apache',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /Apache\/?[0-9.]*/i },
+    source: 'public response headers',
+    evidence: ['server: Apache/2.4.57']
+  },
+  {
+    name: 'Caddy',
+    category: 'Web Server',
+    icon: 'caddy',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /Caddy/i },
+    source: 'public response headers',
+    evidence: ['server: Caddy']
+  },
+  {
+    name: 'Microsoft IIS',
+    category: 'Web Server',
+    icon: 'iis',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /Microsoft-IIS\/?[0-9.]*/i },
+    source: 'public response headers',
+    evidence: ['server: Microsoft-IIS/10.0']
+  },
+  {
+    name: 'Apache Tomcat',
+    category: 'Web Server',
+    icon: 'tomcat',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /Apache-Coyote\/?[0-9.]*/i },
+    source: 'public response headers',
+    evidence: ['server: Apache-Coyote/1.1']
+  },
+  {
+    name: 'Gunicorn',
+    category: 'Web Server',
+    icon: 'gunicorn',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /gunicorn\/?[0-9.]*/i },
+    source: 'public response headers',
+    evidence: ['server: gunicorn/21.2']
+  },
+  {
+    name: 'Phusion Passenger',
+    category: 'Web Server',
+    icon: 'passenger',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'x-powered-by': /Phusion Passenger/i },
+    source: 'public response headers',
+    evidence: ['x-powered-by: Phusion Passenger']
   }
 ];
 
