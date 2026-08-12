@@ -178,7 +178,7 @@ describe("rate limiting", () => {
     const ip = "203.0.113.50";
     for (let i = 0; i < 5; i++) {
       const res = await handleApi(forgotReq(`rl-forgot-${i}@test.io`, ip), apiEnv(), fakeCtx());
-      expect(res.status).toBe(200, `forgot #${i} should be allowed within the 5/min limit`);
+      expect(res.status).toBe(200);
       expect((await res.json()) as { success: boolean }).toEqual({ success: true });
     }
   });

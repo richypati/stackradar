@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { handleApi } from "../src/routes";
+import type { PaymentEnv } from "../src/lib/payments";
 import { createUser } from "../src/lib/db";
 
 /**
@@ -47,7 +48,7 @@ describe("forgot enumeration parity (mailer failure)", () => {
       debug: (...args: unknown[]) => original.debug(...args),
     });
     try {
-      const res = await handleApi(forgotReq(email, "198.51.100.91"), env, fakeCtx());
+      const res = await handleApi(forgotReq(email, "198.51.100.91"), env as unknown as PaymentEnv, fakeCtx());
       expect(res.status).toBe(200);
       expect((await res.json()) as { success: boolean }).toEqual({ success: true });
     } finally {
@@ -67,7 +68,7 @@ describe("forgot enumeration parity (mailer failure)", () => {
       debug: (...args: unknown[]) => original.debug(...args),
     });
     try {
-      const res = await handleApi(forgotReq("nobody@unknown.io", "198.51.100.92"), env, fakeCtx());
+      const res = await handleApi(forgotReq("nobody@unknown.io", "198.51.100.92"), env as unknown as PaymentEnv, fakeCtx());
       expect(res.status).toBe(200);
       expect((await res.json()) as { success: boolean }).toEqual({ success: true });
     } finally {
