@@ -27,7 +27,8 @@ const {
   upsertUserByEmail,
   deleteSession,
   appendAuditLog,
-  getAuditLogs
+  getAuditLogs,
+  getCachedAnalyses
 } = require('./lib/db');
 const {
   hashPassword,
@@ -40,7 +41,7 @@ const {
   constantTimeEqual
 } = require('./lib/auth');
 const { analyzeDomain } = require('./lib/prober');
-const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG } = require('./lib/seo');
+const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG, toCsv } = require('./lib/seo');
 
 const rateLimit = require('express-rate-limit');
 
@@ -559,6 +560,26 @@ app.get('/api/v1/system/latency', authenticateApiKey, (req, res) => {
 
 app.get('/api/v1/system/webhooks', authenticateApiKey, (req, res) => {
   res.json({ success: true, data: getWebhookLogs(20) });
+});
+
+// CSV Export: cached analyses for the authenticated caller
+app.get('/api/v1/export/analyses', authenticateApiKey, (req, res) => {
+  const since = req.query.since || undefined;
+  const cached = getCachedAnalyses({ owner: req.apiKeyRecord.user_email, since });
+  const rows = cached.map((a) => ({
+    domain: String(a.domain ?? ''),
+    status: String(a.status ?? ''),
+    http_status: Number(a.http_status ?? ''),
+    response_time_ms: Number(a.response_time_ms ?? ''),
+    tech_count: Number(a.tech_count ?? ''),
+    total_cost_usd: Number(a.total_cost_usd ?? ''),
+    security_grade: a.security_audit && typeof a.security_audit === 'object' ? String(a.security_audit.grade ?? '') : '',
+    server_header: String(a.server_header ?? ''),
+    scanned_at: String(a.scanned_at ?? '')
+  }));
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="stackradar-analyses.csv"');
+  res.send(toCsv(rows));
 });
 
 const { generateKeyActivationEmail, createStripeCheckoutSession, verifyWebhookSignature } = require('./lib/payments');

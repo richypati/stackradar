@@ -27,6 +27,7 @@ import {
   deleteApiKey,
   appendAuditLog,
   getAuditLogs,
+  getCachedAnalyses,
   type ApiKeyRecord,
 } from "./lib/db";
 import {
@@ -48,6 +49,8 @@ import {
   generateRobotsTXT,
   generateRSSXML,
   generateBadgeSVG,
+  toCsv,
+  type ExportAnalysisRow,
 } from "./lib/seo";
 import { createStripeCheckoutSession, generateKeyActivationEmail, verifyWebhookSignature, type PaymentEnv } from "./lib/payments";
 
@@ -848,6 +851,33 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (!auth.ok) return auth.response;
     const data = await getWebhookLogs(env);
     return jsonResponse(200, { success: true, data });
+  }
+
+  if (pathname === "/api/v1/export/analyses") {
+    if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
+    const since = url.searchParams.get("since") ?? undefined;
+    const cached = await getCachedAnalyses(env, { owner: auth.record.user_email, since });
+    const rows: ExportAnalysisRow[] = cached.map((a) => ({
+      domain: String(a.domain ?? ""),
+      status: String(a.status ?? ""),
+      http_status: Number(a.http_status ?? ""),
+      response_time_ms: Number(a.response_time_ms ?? ""),
+      tech_count: Number(a.tech_count ?? ""),
+      total_cost_usd: Number(a.total_cost_usd ?? ""),
+      security_grade: (a.security_audit && typeof a.security_audit === "object"
+        ? String((a.security_audit as Record<string, unknown>).grade ?? "")
+        : ""),
+      server_header: String(a.server_header ?? ""),
+      scanned_at: String(a.scanned_at ?? ""),
+    }));
+    return new Response(toCsv(rows), {
+      headers: {
+        "Content-Type": "text/csv",
+        "Content-Disposition": 'attachment; filename="stackradar-analyses.csv"',
+      },
+    });
   }
 
   return notFound(request);

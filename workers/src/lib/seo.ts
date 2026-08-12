@@ -30,6 +30,44 @@ export interface ReportAnalysis {
   budget_tier: string;
 }
 
+export interface ExportAnalysisRow {
+  domain: string;
+  status: string;
+  http_status: number;
+  response_time_ms: number;
+  tech_count: number;
+  total_cost_usd: number;
+  security_grade: string;
+  server_header: string;
+  scanned_at: string;
+}
+
+export const EXPORT_CSV_COLUMNS: Array<keyof ExportAnalysisRow> = [
+  "domain",
+  "status",
+  "http_status",
+  "response_time_ms",
+  "tech_count",
+  "total_cost_usd",
+  "security_grade",
+  "server_header",
+  "scanned_at",
+];
+
+function csvField(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const s = String(value);
+  // RFC 4180: quote any field containing a comma, quote, or newline, and
+  // double-up embedded quotes.
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function toCsv(results: ExportAnalysisRow[]): string {
+  const header = EXPORT_CSV_COLUMNS.join(",");
+  const lines = results.map((r) => EXPORT_CSV_COLUMNS.map((c) => csvField(r[c])).join(","));
+  return [header, ...lines].join("\r\n");
+}
+
 export const POPULAR_DOMAINS: string[] = [
   'github.com', 'stripe.com', 'vercel.com', 'shopify.com', 'netflix.com',
   'airbnb.com', 'spotify.com', 'slack.com', 'notion.so', 'figma.com',

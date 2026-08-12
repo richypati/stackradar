@@ -107,6 +107,38 @@ async function provisionKey(tier = 'free') {
   return json.data.key;
 }
 
+const EXPORT_CSV_HEADER = 'domain,status,http_status,response_time_ms,tech_count,total_cost_usd,security_grade,server_header,scanned_at';
+
+// Seed a deterministic domain_cache row directly in the shared temp DB so the
+// export endpoint is exercised network-free.
+function seedCachedAnalysis(domain, scannedAt, overrides = {}) {
+  const conn = new Database(TEST_DB);
+  const now = new Date().toISOString();
+  const analysis = {
+    domain,
+    status: 'ok',
+    http_status: 200,
+    response_time_ms: 88,
+    tech_stack: [],
+    tech_count: 3,
+    estimated_monthly_spend: '$1,200 / mo',
+    budget_tier: 'Growth',
+    total_cost_usd: 12.5,
+    budget_model: {},
+    security_audit: { grade: 'A+', score: 90, checks: [] },
+    server_header: 'nginx, Inc.',
+    analyzed_at: scannedAt,
+    cached: true,
+    data_age_ms: 0,
+    scanned_at: scannedAt,
+    next_refresh_at: new Date(new Date(scannedAt).getTime() + 86400000).toISOString(),
+    ...overrides
+  };
+  conn.prepare('INSERT OR REPLACE INTO domain_cache (domain, data, updated_at, expires_at) VALUES (?, ?, ?, ?)')
+    .run(domain, JSON.stringify(analysis), now, new Date(Date.now() + 86400000).toISOString());
+  conn.close();
+}
+
 // ------------------------------------------------------------------
 // 1. System stats & static pages
 // ------------------------------------------------------------------
@@ -1138,6 +1170,50 @@ async function testSeoEndpoints() {
 }
 
 // ------------------------------------------------------------------
+// 13b. CSV export endpoint
+// ------------------------------------------------------------------
+async function testExport() {
+  console.log('\n▶ 13b. CSV export (/api/v1/export/analyses)');
+  await test('export returns CSV of cached analyses', async () => {
+    seedCachedAnalysis('vercel.com', new Date().toISOString());
+    const res = await fetch(`${BASE_URL}/api/v1/export/analyses`);
+    assert.strictEqual(res.status, 200);
+    const csv = await res.text();
+    assert.ok(csv.startsWith(EXPORT_CSV_HEADER), `header row should match the column list (got ${csv.split('\n')[0]})`);
+    assert.ok(csv.includes('vercel.com'), 'seeded cached domain should appear in the CSV');
+  });
+
+  await test('export sets text/csv + Content-Disposition attachment', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/export/analyses`);
+    assert.strictEqual(res.status, 200);
+    assert.ok((res.headers.get('content-type') || '').includes('text/csv'), 'Content-Type should be text/csv');
+    assert.ok((res.headers.get('content-disposition') || '').includes('attachment; filename="stackradar-analyses.csv"'), 'Content-Disposition should force an attachment download');
+  });
+
+  await test('export quotes fields containing commas and embedded quotes', async () => {
+    seedCachedAnalysis('quoted-export.example.com', new Date().toISOString(), { server_header: 'nginx, "v1.0"' });
+    const res = await fetch(`${BASE_URL}/api/v1/export/analyses`);
+    const csv = await res.text();
+    assert.ok(csv.includes('"nginx, ""v1.0"""'), 'comma + quote field should be RFC-quoted with doubled quotes');
+  });
+
+  await test('export since filter excludes rows scanned before the cutoff', async () => {
+    seedCachedAnalysis('export-recent.example.com', new Date().toISOString());
+    seedCachedAnalysis('export-old.example.com', '2025-01-01T00:00:00.000Z');
+    const res = await fetch(`${BASE_URL}/api/v1/export/analyses?since=2026-01-01T00:00:00.000Z`);
+    assert.strictEqual(res.status, 200);
+    const csv = await res.text();
+    assert.ok(csv.includes('export-recent.example.com'), 'recent row should be included');
+    assert.ok(!csv.includes('export-old.example.com'), 'row scanned before since should be excluded');
+  });
+
+  await test('export rejects an invalid key with 401', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/export/analyses?key=sr_live_bogus_0000`);
+    assert.strictEqual(res.status, 401);
+  });
+}
+
+// ------------------------------------------------------------------
 // 14. Rate limiting
 // ------------------------------------------------------------------
 async function testRateLimit() {
@@ -1217,6 +1293,7 @@ async function main() {
     await testWebhookSignatures();
     await testWebhookSingleSecret();
     await testSeoEndpoints();
+    await testExport();
     await testRateLimit();
   } finally {
     await stopServer();

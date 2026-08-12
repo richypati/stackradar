@@ -277,6 +277,35 @@ export async function getOrCreateSandboxKey(env: Env): Promise<ApiKeyRecord> {
     .first()) as ApiKeyRecord;
 }
 
+export interface CachedAnalysisQuery {
+  owner?: string;
+  since?: string;
+}
+
+/**
+ * Return the non-expired cached analyses. `domain_cache` is a global cache with
+ * no per-owner column, so `owner` is accepted for parity with the other
+ * owner-scoped helpers but currently does not narrow the result set.
+ */
+export async function getCachedAnalyses(env: Env, opts: CachedAnalysisQuery = {}): Promise<CachedDomain[]> {
+  const res = await env.DB.prepare("SELECT domain, data, updated_at FROM domain_cache WHERE expires_at > ?")
+    .bind(new Date().toISOString())
+    .all();
+  const results: CachedDomain[] = [];
+  for (const row of res.results as Array<{ data: string }>) {
+    try {
+      const parsed = JSON.parse(row.data) as CachedDomain;
+      // `since` filters by the provenance `scanned_at` field inside the blob.
+      if (opts.since && new Date(String(parsed.scanned_at)) < new Date(opts.since)) continue;
+      results.push(parsed);
+    } catch {
+      // skip unparsable cache blobs
+    }
+  }
+  results.sort((a, b) => String(a.scanned_at).localeCompare(String(b.scanned_at)));
+  return results;
+}
+
 export async function getCachedDomain(env: Env, domain: string): Promise<CachedDomain | null> {
   const row = (await env.DB.prepare(
     "SELECT * FROM domain_cache WHERE domain = ? AND expires_at > ?"
