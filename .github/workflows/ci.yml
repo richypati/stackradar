@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ "master", "main" ]
   workflow_dispatch:
+  schedule:
+    # Weekly data-quality precision gate: Monday 09:00 UTC.
+    - cron: "0 9 * * 1"
 
 jobs:
   test-and-validate:
@@ -101,3 +104,32 @@ jobs:
       env:
         # Gate the network accuracy harness (test/accuracy.test.ts) out of CI.
         CI_SKIP_NETWORK: "1"
+
+  data-quality:
+    name: Data Quality Precision Gate
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+    - name: Checkout Source Code
+      uses: actions/checkout@v4
+
+    - name: Use Node.js 20.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20.x
+        cache: 'npm'
+
+    - name: Install Workers Dependencies
+      working-directory: workers
+      run: npm ci
+
+    - name: Run Live Accuracy Harness
+      working-directory: workers
+      run: npx vitest run test/accuracy.test.ts
+
+    - name: Surface Harness Summary
+      if: always()
+      run: |
+        echo "Live accuracy harness ran. The test output above shows the per-domain"
+        echo "precision/recall lines and the aggregate gate (precision >= 0.5, recall >= 0.9)."
+        echo "A non-zero exit from the harness step fails this job."
