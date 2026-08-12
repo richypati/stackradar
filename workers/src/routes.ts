@@ -17,6 +17,7 @@ import {
   getLatencyTrend,
   logWebhook,
   getWebhookLogs,
+  checkRateLimit,
   type ApiKeyRecord,
 } from "./lib/db";
 import { analyzeDomain } from "./lib/prober";
@@ -38,6 +39,18 @@ const VISITOR_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Headers": "Content-Type",
   "Access-Control-Max-Age": "86400",
 };
+
+const HOUR_MS = 60 * 60 * 1000;
+const KEY_GENERATION_RATE_MAX = 20;
+const WEBHOOK_RATE_MAX = 50;
+
+function requestIp(request: Request): string {
+  return request.headers.get("x-forwarded-for") || "127.0.0.1";
+}
+
+function rateLimited(): Response {
+  return jsonResponse(429, { error: "Too Many Requests" });
+}
 
 function visitorPreflight(): Response {
   return new Response(null, { status: 204, headers: VISITOR_CORS_HEADERS });
@@ -266,6 +279,9 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
   if (pathname === "/api/v1/keys/generate") {
     if (method !== "POST") return notFound(request);
+    if (!(await checkRateLimit(env, `keys:generate:${requestIp(request)}`, KEY_GENERATION_RATE_MAX, HOUR_MS))) {
+      return rateLimited();
+    }
     const body = await readJson(request);
     const email = body.email as string | undefined;
     const tier = (body.tier as string) ?? "free";
@@ -467,6 +483,9 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
   if (pathname === "/api/webhooks/checkout") {
     if (method !== "POST") return notFound(request);
+    if (!(await checkRateLimit(env, `webhooks:checkout:${requestIp(request)}`, WEBHOOK_RATE_MAX, HOUR_MS))) {
+      return rateLimited();
+    }
     const rawBody = await request.text();
     const stripeSecret = env.STRIPE_WEBHOOK_SECRET;
     const lsSecret = env.LS_WEBHOOK_SECRET;

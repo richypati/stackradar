@@ -47,8 +47,24 @@ const apiLimiter = rateLimit({
   message: { error: 'Too Many Requests', message: 'IP Rate limit exceeded. Try again in 60 seconds.' }
 });
 
+// Key minting is rate limited per IP (default 20 / hour) to stop unlimited
+// key generation. Window & max are env-overridable for tuning/tests.
+const keyGenerationLimiter = rateLimit({
+  windowMs: Number(process.env.KEY_GENERATION_WINDOW_MS) || 60 * 60 * 1000,
+  max: Number(process.env.KEY_GENERATION_RATE_MAX) || 20,
+  message: { error: 'Too Many Requests', message: 'IP Rate limit exceeded. Try again in an hour.' }
+});
+
+// Payment webhooks are rate limited per IP (default 50 / hour).
+const webhookLimiter = rateLimit({
+  windowMs: Number(process.env.WEBHOOK_WINDOW_MS) || 60 * 60 * 1000,
+  max: Number(process.env.WEBHOOK_RATE_MAX) || 50,
+  message: { error: 'Too Many Requests', message: 'IP Rate limit exceeded. Try again in an hour.' }
+});
+
 app.use('/api/v1/analyze', apiLimiter);
-app.use('/api/v1/keys/generate', apiLimiter);
+app.use('/api/v1/keys/generate', keyGenerationLimiter);
+app.use('/api/webhooks/checkout', webhookLimiter);
 
 // Authentication & Quota Middleware for API
 function authenticateApiKey(req, res, next) {

@@ -713,18 +713,46 @@ async function testSeoEndpoints() {
 // ------------------------------------------------------------------
 async function testRateLimit() {
   console.log('\n▶ 14. Rate limiting -> 429');
-  await test('rejects requests beyond the 60/min window', async () => {
-    let saw429 = false;
-    for (let i = 0; i < 61; i++) {
-      const res = await jpost('/api/v1/keys/generate', { email: `rl_${i}@test.io` });
-      if (res.status === 429) {
-        saw429 = true;
-        const json = await res.json();
-        assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
-        break;
+
+  await test('key generation: 20 calls succeed, the 21st is rate limited (429)', async () => {
+    // Restart with an explicit 20/hour limit on a fresh server so the counter
+    // starts at zero. This is deterministic: no earlier test has consumed this
+    // server's key-generation budget.
+    await stopServer();
+    await startServer({ KEY_GENERATION_RATE_MAX: '20' });
+    try {
+      for (let i = 0; i < 20; i++) {
+        const res = await jpost('/api/v1/keys/generate', { email: `rl_${i}_${Date.now()}@test.io` });
+        assert.strictEqual(res.status, 200, `generate #${i} should be allowed within the 20/hour limit`);
       }
+      const blocked = await jpost('/api/v1/keys/generate', { email: `rl_21_${Date.now()}@test.io` });
+      assert.strictEqual(blocked.status, 429);
+      const json = await blocked.json();
+      assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+    } finally {
+      await stopServer();
+      await startServer();
     }
-    assert.ok(saw429, 'expected at least one 429 after flooding the rate-limited endpoint');
+  });
+
+  await test('checkout webhook: low volume succeeds, excess returns 429', async () => {
+    // A fresh server with a tiny webhook max proves both paths (test mode =
+    // secrets unset, so no signature is required) deterministically.
+    await stopServer();
+    await startServer({ WEBHOOK_RATE_MAX: '2' });
+    try {
+      for (let i = 0; i < 2; i++) {
+        const res = await jpost('/api/webhooks/checkout', { customer_email: `rl_wh_${i}_${Date.now()}@test.io` });
+        assert.strictEqual(res.status, 200, `webhook #${i} should be allowed within the max`);
+      }
+      const blocked = await jpost('/api/webhooks/checkout', { customer_email: `rl_wh_over_${Date.now()}@test.io` });
+      assert.strictEqual(blocked.status, 429);
+      const json = await blocked.json();
+      assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
+    } finally {
+      await stopServer();
+      await startServer();
+    }
   });
 }
 

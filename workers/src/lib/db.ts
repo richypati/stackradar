@@ -168,6 +168,35 @@ export async function cacheDomain(env: Env, domain: string, data: unknown, ttlSe
   ).bind(domainClean, jsonStr, now, expiresAt).run();
 }
 
+/**
+ * Sliding-window rate limit check backed by the `rate_limits` table.
+ *
+ * Each `scope` (e.g. `keys:generate:<ip>`) tracks a counter plus the start of
+ * its current window. A single upsert atomically resets the counter when the
+ * window has elapsed, otherwise increments it; the read-back count decides
+ * whether the request is allowed. Returns true when allowed, false when the
+ * limit has been exceeded.
+ */
+export async function checkRateLimit(env: Env, scope: string, max: number, windowMs: number): Promise<boolean> {
+  const now = Date.now();
+  const staleCutoff = now - windowMs;
+
+  const [, selectRes] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO rate_limits (scope, count, window_start)
+       VALUES (?, 1, ?)
+       ON CONFLICT(scope) DO UPDATE SET
+         count = CASE WHEN rate_limits.window_start < ? THEN 1 ELSE rate_limits.count + 1 END,
+         window_start = CASE WHEN rate_limits.window_start < ? THEN ? ELSE rate_limits.window_start END`
+    ).bind(scope, now, staleCutoff, staleCutoff, now),
+    env.DB.prepare("SELECT count FROM rate_limits WHERE scope = ?").bind(scope),
+  ]);
+
+  const row = selectRes.results?.[0] as { count: number } | undefined;
+  const count = row ? Number(row.count) : 1;
+  return count <= max;
+}
+
 export async function logRequest(env: Env, domain: string, apiKey: string, responseTimeMs: number, statusCode = 200): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO request_logs (domain, api_key, response_time_ms, status_code)
