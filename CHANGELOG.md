@@ -4,6 +4,18 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.3.1] - 2026-08-12 (Security Hardening — Keys at Rest, Login Throttle)
+
+### Security
+- **API keys are now stored as SHA-256 hashes** (raw key returned only once at creation); `/api/v1/keys/verify` and the dashboard expose only a masked prefix. Legacy keys rotated in place.
+- **Session cookie now carries the `Secure` flag** over HTTPS.
+- **Login is rate-limited** (10 attempts/min per IP) to throttle password guessing.
+
+### Added
+- Login/signup UI (home-page modal + dashboard sign-out) so accounts are usable from the browser, not just the API.
+
+---
+
 ## [v6.3.0] - 2026-08-12 (Product Hardening — Accounts, Honesty & Security)
 
 ### Added
