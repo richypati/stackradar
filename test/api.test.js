@@ -27,6 +27,7 @@ const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
 const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -918,6 +919,204 @@ async function testWebhookTrigger() {
 }
 
 // ------------------------------------------------------------------
+// 10b. CRM adapter mapping (in-process, no server needed)
+// ------------------------------------------------------------------
+async function testIntegrationMapping() {
+  console.log('\n▶ 10b. CRM adapter mapping (lib/integrations)');
+  // Lazy require so this block does not break the suite before the module exists.
+  const integrations = require('../lib/integrations');
+
+  await test('mapAnalysisToCrmPayload flattens an analysis to the canonical payload', () => {
+    const payload = integrations.mapAnalysisToCrmPayload({
+      domain: 'vercel.com',
+      status: 'online',
+      tech_count: 12,
+      total_cost_usd: 4800,
+      budget_tier: 'Enterprise ($3,000+/mo)',
+      security_audit: { grade: 'A+' },
+      scanned_at: '2026-08-11T00:00:00.000Z',
+      ignored_field: true
+    });
+    assert.deepStrictEqual(payload, {
+      domain: 'vercel.com',
+      status: 'online',
+      tech_count: 12,
+      total_cost_usd: 4800,
+      budget_tier: 'Enterprise ($3,000+/mo)',
+      security_grade: 'A+',
+      scanned_at: '2026-08-11T00:00:00.000Z'
+    });
+  });
+
+  await test('hubspot request mapping posts properties to /crm/v3/objects', () => {
+    const req = integrations.providerRequest('hubspot', {
+      objectType: 'company',
+      token: 'pat-test',
+      baseUrl: 'http://fake.local/',
+      payload: { domain: 'x.com', status: 'online' }
+    });
+    assert.strictEqual(req.url, 'http://fake.local/crm/v3/objects/company');
+    assert.strictEqual(req.headers.Authorization, 'Bearer pat-test');
+    assert.deepStrictEqual(req.body, { properties: { domain: 'x.com', status: 'online' } });
+  });
+
+  await test('salesforce request mapping posts a flat record to /services/data', () => {
+    const req = integrations.providerRequest('salesforce', {
+      objectType: 'Contact',
+      token: 'sf-token',
+      instance: 'http://127.0.0.1:9999/',
+      payload: { domain: 'x.com', status: 'online' }
+    });
+    assert.strictEqual(req.url, 'http://127.0.0.1:9999/services/data/v60.0/sobjects/Contact');
+    assert.strictEqual(req.headers.Authorization, 'Bearer sf-token');
+    assert.deepStrictEqual(req.body, { domain: 'x.com', status: 'online' });
+  });
+
+  await test('salesforce instance without a scheme defaults to an https URL', () => {
+    const req = integrations.providerRequest('salesforce', {
+      objectType: 'Contact',
+      token: 'sf-token',
+      instance: 'mycompany.my.salesforce.com',
+      payload: { domain: 'x.com' }
+    });
+    assert.strictEqual(req.url, 'https://mycompany.my.salesforce.com/services/data/v60.0/sobjects/Contact');
+  });
+
+  await test('pushToCrm throws a provider message when credentials are missing (no network)', async () => {
+    await assert.rejects(
+      () => integrations.pushToCrm('hubspot', { domain: 'x.com' }, { objectType: 'company' }),
+      /HUBSPOT_API_KEY/
+    );
+    await assert.rejects(
+      () => integrations.pushToCrm('salesforce', { domain: 'x.com' }, { objectType: 'Contact', token: 't' }),
+      /SALESFORCE_INSTANCE/
+    );
+  });
+}
+
+// ------------------------------------------------------------------
+// 10c. CRM integration adapters (/api/v1/integrations/hubspot | salesforce)
+// The no-credentials 502 path is the brief's failing test. The happy path
+// points the providers at a local fake HTTP server and seeds the domain cache
+// so the analysis is served network-free.
+// ------------------------------------------------------------------
+async function testIntegrations() {
+  console.log('\n▶ 10c. CRM integrations (/api/v1/integrations/hubspot | salesforce)');
+
+  const prevEnv = {
+    HUBSPOT_API_KEY: process.env.HUBSPOT_API_KEY,
+    HUBSPOT_API_URL: process.env.HUBSPOT_API_URL,
+    SALESFORCE_TOKEN: process.env.SALESFORCE_TOKEN,
+    SALESFORCE_INSTANCE: process.env.SALESFORCE_INSTANCE
+  };
+
+  // No-credentials paths must be deterministic regardless of the operator's
+  // environment, so explicitly delete the credentials for this server run.
+  await stopServer();
+  for (const k of Object.keys(prevEnv)) delete process.env[k];
+  await startServer();
+  try {
+    await test('integration adapter rejects missing credentials with 502', async () => {
+      const res = await jpost('/api/v1/integrations/hubspot', { objectType: 'company', domain: 'vercel.com' });
+      assert.strictEqual(res.status, 502);
+      const json = await res.json();
+      assert.match(json.message, /HUBSPOT_API_KEY/);
+    });
+
+    await test('salesforce adapter rejects missing credentials with 502', async () => {
+      const res = await jpost('/api/v1/integrations/salesforce', { objectType: 'Contact', domain: 'vercel.com' });
+      assert.strictEqual(res.status, 502);
+      const json = await res.json();
+      assert.match(json.message, /SALESFORCE_TOKEN/);
+    });
+
+    await test('integration endpoints reject a payload missing objectType/domain with 400', async () => {
+      for (const p of ['/api/v1/integrations/hubspot', '/api/v1/integrations/salesforce']) {
+        const res = await jpost(p, {});
+        assert.strictEqual(res.status, 400, `${p} should be 400`);
+        const json = await res.json();
+        assert.match(json.message, /objectType/i);
+      }
+    });
+  } finally {
+    await stopServer();
+    for (const k of Object.keys(prevEnv)) {
+      if (prevEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = prevEnv[k];
+    }
+    await startServer();
+  }
+
+  // Happy path: a local fake provider captures the outbound POST. Both
+  // providers are pointed at it via env, and the analysis is served from the
+  // seeded domain cache so nothing touches the network.
+  const captured = [];
+  const fakeProvider = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      captured.push({ method: req.method, url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : null });
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end('{}');
+    });
+  });
+  await new Promise((r) => fakeProvider.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${fakeProvider.address().port}`;
+
+  try {
+    await stopServer();
+    await startServer({
+      HUBSPOT_API_URL: base,
+      HUBSPOT_API_KEY: 'pat_test',
+      SALESFORCE_INSTANCE: base,
+      SALESFORCE_TOKEN: 'sf_test'
+    });
+
+    await test('hubspot pushes the mapped analysis and returns { success, status }', async () => {
+      seedCachedAnalysis('crm-hub.example.com', new Date().toISOString());
+      const res = await jpost('/api/v1/integrations/hubspot', { objectType: 'company', domain: 'crm-hub.example.com' });
+      assert.strictEqual(res.status, 200);
+      const json = await res.json();
+      assert.deepStrictEqual(json, { success: true, status: 201 });
+      const req = captured[captured.length - 1];
+      assert.strictEqual(req.method, 'POST');
+      assert.strictEqual(req.url, '/crm/v3/objects/company');
+      assert.strictEqual(req.headers.authorization, 'Bearer pat_test');
+      assert.strictEqual(req.body.properties.domain, 'crm-hub.example.com');
+      assert.strictEqual(req.body.properties.tech_count, 3);
+      assert.strictEqual(req.body.properties.security_grade, 'A+');
+      const conn = new Database(TEST_DB);
+      const row = conn.prepare('SELECT * FROM webhook_logs WHERE domain = ? ORDER BY id DESC LIMIT 1').get('crm-hub.example.com');
+      conn.close();
+      assert.ok(row, 'hubspot push should be logged to webhook_logs');
+      assert.strictEqual(row.status, 201);
+    });
+
+    await test('salesforce pushes the mapped analysis and returns { success, status }', async () => {
+      seedCachedAnalysis('crm-sf.example.com', new Date().toISOString());
+      const res = await jpost('/api/v1/integrations/salesforce', { objectType: 'Contact', domain: 'crm-sf.example.com' });
+      assert.strictEqual(res.status, 200);
+      const json = await res.json();
+      assert.deepStrictEqual(json, { success: true, status: 201 });
+      const req = captured[captured.length - 1];
+      assert.strictEqual(req.url, '/services/data/v60.0/sobjects/Contact');
+      assert.strictEqual(req.headers.authorization, 'Bearer sf_test');
+      assert.strictEqual(req.body.domain, 'crm-sf.example.com');
+      assert.strictEqual(req.body.budget_tier, 'Growth');
+      const conn = new Database(TEST_DB);
+      const row = conn.prepare('SELECT * FROM webhook_logs WHERE domain = ? ORDER BY id DESC LIMIT 1').get('crm-sf.example.com');
+      conn.close();
+      assert.ok(row, 'salesforce push should be logged to webhook_logs');
+      assert.strictEqual(row.status, 201);
+    });
+  } finally {
+    fakeProvider.close();
+    await stopServer();
+    await startServer();
+  }
+}
+
+// ------------------------------------------------------------------
 // 11. Checkout session
 // ------------------------------------------------------------------
 async function testCheckout() {
@@ -1288,6 +1487,8 @@ async function main() {
     await testAlerts();
     await testBadge();
     await testWebhookTrigger();
+    await testIntegrationMapping();
+    await testIntegrations();
     await testCheckout();
     await testPaymentWebhooks();
     await testWebhookSignatures();

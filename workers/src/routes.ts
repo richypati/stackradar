@@ -53,6 +53,13 @@ import {
   type ExportAnalysisRow,
 } from "./lib/seo";
 import { createStripeCheckoutSession, generateKeyActivationEmail, verifyWebhookSignature, type PaymentEnv } from "./lib/payments";
+import {
+  mapAnalysisToCrmPayload,
+  pushToCrm,
+  credentialsError,
+  type CrmProvider,
+  type IntegrationsEnv,
+} from "./lib/integrations";
 
 type JsonObject = Record<string, unknown>;
 
@@ -198,6 +205,45 @@ async function authenticateApiKey(request: Request, env: PaymentEnv): Promise<Au
       "X-RateLimit-Reset": record.reset_at,
     },
   };
+}
+
+// CRM Integration Adapters: push an analysis into HubSpot / Salesforce.
+// Errors are non-fatal JSON 502s carrying the provider message. Credentials are
+// validated before any analysis/network work so misconfigured providers fail
+// fast and deterministically.
+async function handleIntegrationPush(request: Request, env: PaymentEnv, provider: CrmProvider): Promise<Response> {
+  const ienv = env as unknown as IntegrationsEnv;
+  const body = await readJson(request);
+  const objectType = body.objectType;
+  const domain = body.domain;
+
+  if (typeof objectType !== "string" || !objectType.trim() || typeof domain !== "string" || !domain.trim()) {
+    return jsonResponse(400, { error: "Bad Request", message: 'Fields "objectType" and "domain" are required.' });
+  }
+
+  const credentials =
+    provider === "hubspot"
+      ? { token: ienv.HUBSPOT_API_KEY, instance: undefined }
+      : { token: ienv.SALESFORCE_TOKEN, instance: ienv.SALESFORCE_INSTANCE };
+  const credError = credentialsError(provider, credentials);
+  if (credError) {
+    return jsonResponse(502, { error: `${provider} Push Failed`, message: credError });
+  }
+
+  try {
+    const analysis = await analyzeDomain(env, domain, false);
+    const payload = mapAnalysisToCrmPayload(analysis as unknown as Record<string, unknown>);
+    const config =
+      provider === "hubspot"
+        ? { objectType, token: ienv.HUBSPOT_API_KEY, baseUrl: ienv.HUBSPOT_API_URL }
+        : { objectType, token: ienv.SALESFORCE_TOKEN, instance: ienv.SALESFORCE_INSTANCE };
+    const result = await pushToCrm(provider, payload, config);
+    await logWebhook(env, domain, `${provider}://${objectType}`, result.status);
+    return jsonResponse(200, { success: true, status: result.status });
+  } catch (err) {
+    await logWebhook(env, domain, `${provider}://${objectType}`, 502);
+    return jsonResponse(502, { error: `${provider} Push Failed`, message: errMessage(err) });
+  }
 }
 
 export async function handleApi(request: Request, env: PaymentEnv, ctx: ExecutionContext): Promise<Response> {
@@ -878,6 +924,16 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
         "Content-Disposition": 'attachment; filename="stackradar-analyses.csv"',
       },
     });
+  }
+
+  if (pathname === "/api/v1/integrations/hubspot") {
+    if (method !== "POST") return notFound(request);
+    return handleIntegrationPush(request, env, "hubspot");
+  }
+
+  if (pathname === "/api/v1/integrations/salesforce") {
+    if (method !== "POST") return notFound(request);
+    return handleIntegrationPush(request, env, "salesforce");
   }
 
   return notFound(request);

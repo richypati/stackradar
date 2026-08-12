@@ -16,7 +16,14 @@ import {
 } from "../src/lib/db";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
-
+import {
+  mapAnalysisToCrmPayload,
+  providerRequest,
+  pushToCrm,
+  credentialsError,
+  type CrmConfig,
+  type CrmPayload,
+} from "../src/lib/integrations";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function privacyEnv(overrideDays: string): PaymentEnv {
@@ -344,5 +351,123 @@ describe("key ownership (accounts)", () => {
     ).bind("session-owned.example.com").first()) as { user_email: string; owner_email: string };
     expect(row.owner_email).toBe(email);
     expect(row.user_email).toBe(email);
+  });
+});
+
+describe("crm integrations", () => {
+  const BASE = "https://stackradar.stackradarapp.workers.dev";
+
+  function integrationPost(pathname: string, body: unknown) {
+    return handleApi(
+      new Request(`${BASE}${pathname}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      env as unknown as PaymentEnv,
+      fakeCtx(),
+    );
+  }
+
+  test("integration adapter rejects missing credentials with 502", async () => {
+    const res = await integrationPost("/api/v1/integrations/hubspot", {
+      objectType: "company",
+      domain: "vercel.com",
+    });
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { message: string };
+    expect(body.message).toMatch(/HUBSPOT_API_KEY/);
+  });
+
+  test("salesforce adapter rejects missing credentials with 502", async () => {
+    const res = await integrationPost("/api/v1/integrations/salesforce", {
+      objectType: "Contact",
+      domain: "vercel.com",
+    });
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { message: string };
+    expect(body.message).toMatch(/SALESFORCE_TOKEN/);
+  });
+
+  test("integration endpoints reject a payload missing objectType/domain with 400", async () => {
+    for (const p of ["/api/v1/integrations/hubspot", "/api/v1/integrations/salesforce"]) {
+      const res = await integrationPost(p, {});
+      expect(res.status, `${p} should be 400`).toBe(400);
+      const body = (await res.json()) as { message: string };
+      expect(body.message).toMatch(/objectType/i);
+    }
+  });
+
+  test("mapAnalysisToCrmPayload flattens an analysis to the canonical payload", () => {
+    const payload = mapAnalysisToCrmPayload({
+      domain: "vercel.com",
+      status: "online",
+      tech_count: 12,
+      total_cost_usd: 4800,
+      budget_tier: "Enterprise ($3,000+/mo)",
+      security_audit: { grade: "A+" },
+      scanned_at: "2026-08-11T00:00:00.000Z",
+      ignored_field: true,
+    });
+    expect(payload).toEqual({
+      domain: "vercel.com",
+      status: "online",
+      tech_count: 12,
+      total_cost_usd: 4800,
+      budget_tier: "Enterprise ($3,000+/mo)",
+      security_grade: "A+",
+      scanned_at: "2026-08-11T00:00:00.000Z",
+    });
+  });
+
+  test("hubspot providerRequest maps to /crm/v3/objects with a properties body", () => {
+    const req = providerRequest("hubspot", {
+      objectType: "company",
+      token: "pat-test",
+      baseUrl: "http://fake.local/",
+      payload: { domain: "x.com", status: "online" } as CrmPayload,
+    });
+    expect(req.url).toBe("http://fake.local/crm/v3/objects/company");
+    expect(req.headers.Authorization).toBe("Bearer pat-test");
+    expect(req.body).toEqual({ properties: { domain: "x.com", status: "online" } });
+  });
+
+  test("salesforce providerRequest maps to /services/data with a flat record", () => {
+    const req = providerRequest("salesforce", {
+      objectType: "Contact",
+      token: "sf-token",
+      instance: "http://127.0.0.1:9999/",
+      payload: { domain: "x.com", status: "online" } as CrmPayload,
+    });
+    expect(req.url).toBe("http://127.0.0.1:9999/services/data/v60.0/sobjects/Contact");
+    expect(req.headers.Authorization).toBe("Bearer sf-token");
+    expect(req.body).toEqual({ domain: "x.com", status: "online" });
+  });
+
+  test("salesforce instance without a scheme defaults to an https URL", () => {
+    const req = providerRequest("salesforce", {
+      objectType: "Contact",
+      token: "sf-token",
+      instance: "mycompany.my.salesforce.com",
+      payload: { domain: "x.com" } as CrmPayload,
+    });
+    expect(req.url).toBe("https://mycompany.my.salesforce.com/services/data/v60.0/sobjects/Contact");
+  });
+
+  test("credentialsError names the missing env var per provider", () => {
+    expect(credentialsError("hubspot", {})).toMatch(/HUBSPOT_API_KEY/);
+    expect(credentialsError("salesforce", {})).toMatch(/SALESFORCE_TOKEN/);
+    expect(credentialsError("salesforce", { token: "t" })).toMatch(/SALESFORCE_INSTANCE/);
+    expect(credentialsError("hubspot", { token: "t" })).toBeNull();
+    expect(credentialsError("salesforce", { token: "t", instance: "x" })).toBeNull();
+  });
+
+  test("pushToCrm throws a provider message when credentials are missing (no network)", async () => {
+    await expect(
+      pushToCrm("hubspot", {} as CrmPayload, { objectType: "company" } as CrmConfig),
+    ).rejects.toThrow(/HUBSPOT_API_KEY/);
+    await expect(
+      pushToCrm("salesforce", {} as CrmPayload, { objectType: "Contact", token: "t" } as CrmConfig),
+    ).rejects.toThrow(/SALESFORCE_INSTANCE/);
   });
 });

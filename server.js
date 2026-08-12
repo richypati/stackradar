@@ -16,6 +16,7 @@ const {
   getRecentRequests,
   getLatencyTrend,
   getWebhookLogs,
+  logWebhook,
   logVisitor,
   getRecentVisitors,
   purgeOldVisitors,
@@ -41,6 +42,7 @@ const {
   constantTimeEqual
 } = require('./lib/auth');
 const { analyzeDomain } = require('./lib/prober');
+const { mapAnalysisToCrmPayload, pushToCrm, credentialsError } = require('./lib/integrations');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG, toCsv } = require('./lib/seo');
 
 const rateLimit = require('express-rate-limit');
@@ -540,6 +542,39 @@ app.post('/api/v1/webhooks/trigger', async (req, res) => {
     res.status(500).json({ error: 'Webhook Delivery Failed', message: err.message });
   }
 });
+
+// CRM Integration Adapters: push an analysis into HubSpot / Salesforce
+async function pushIntegration(req, res, provider) {
+  const { objectType, domain } = req.body || {};
+  if (!objectType || typeof objectType !== 'string' || !objectType.trim() || !domain || typeof domain !== 'string' || !domain.trim()) {
+    return res.status(400).json({ error: 'Bad Request', message: 'Fields "objectType" and "domain" are required.' });
+  }
+
+  const credentials = provider === 'hubspot'
+    ? { token: process.env.HUBSPOT_API_KEY, instance: undefined }
+    : { token: process.env.SALESFORCE_TOKEN, instance: process.env.SALESFORCE_INSTANCE };
+  const credError = credentialsError(provider, credentials);
+  if (credError) {
+    return res.status(502).json({ error: `${provider} Push Failed`, message: credError });
+  }
+
+  try {
+    const analysis = await analyzeDomain(domain, false);
+    const payload = mapAnalysisToCrmPayload(analysis);
+    const config = provider === 'hubspot'
+      ? { objectType, token: process.env.HUBSPOT_API_KEY, baseUrl: process.env.HUBSPOT_API_URL }
+      : { objectType, token: process.env.SALESFORCE_TOKEN, instance: process.env.SALESFORCE_INSTANCE };
+    const result = await pushToCrm(provider, payload, config);
+    logWebhook(domain, `${provider}://${objectType}`, result.status);
+    return res.json({ success: true, status: result.status });
+  } catch (err) {
+    logWebhook(domain, `${provider}://${objectType}`, 502);
+    return res.status(502).json({ error: `${provider} Push Failed`, message: err.message });
+  }
+}
+
+app.post('/api/v1/integrations/hubspot', (req, res) => pushIntegration(req, res, 'hubspot'));
+app.post('/api/v1/integrations/salesforce', (req, res) => pushIntegration(req, res, 'salesforce'));
 
 // System Analytics
 app.get('/api/v1/system/stats', authenticateApiKey, (req, res) => {
