@@ -25,6 +25,8 @@ interface SecurityAudit {
   score: number;
   grade: string;
   checks: SecurityCheck[];
+  assessment_type: "header_inspection";
+  label: string;
 }
 
 export interface AnalysisResult {
@@ -123,7 +125,7 @@ async function fetchWebsiteDetails(domain: string): Promise<WebsiteDetails> {
   }
 }
 
-function evaluateSecurity(headers: Record<string, string>, cert: PeerCertificate | null): SecurityAudit {
+export function evaluateSecurity(headers: Record<string, string>, cert: PeerCertificate | null): SecurityAudit {
   let score = 50; // baseline
   const audit: SecurityCheck[] = [];
 
@@ -174,6 +176,8 @@ function evaluateSecurity(headers: Record<string, string>, cert: PeerCertificate
     score: Math.min(100, score),
     grade: score >= 85 ? "A+" : score >= 70 ? "A" : score >= 55 ? "B" : "C",
     checks: audit,
+    assessment_type: "header_inspection",
+    label: "HTTP header inspection (not a penetration test)",
   };
 }
 

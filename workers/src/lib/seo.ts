@@ -8,6 +8,8 @@ export interface SecurityAudit {
   grade: string;
   score: number;
   checks: SecurityCheck[];
+  assessment_type?: "header_inspection";
+  label?: string;
 }
 
 export interface TechStackItem {
@@ -72,7 +74,7 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <title>${domain} Tech Stack, SSL Audit & API Report - StackRadar</title>
+  <title>${domain} Tech Stack, HTTP Header Check & API Report - StackRadar</title>
   <meta name="description" content="View real-time technology stack analysis, SSL security grade, response latency, and infrastructure headers for ${domain}. Access via StackRadar REST API.">
   <meta property="og:title" content="${domain} Technology Stack & Security Report | StackRadar">
   <meta property="og:description" content="Detected ${analysis.tech_count} technologies on ${domain}. Security Grade: ${analysis.security_audit.grade} (${analysis.security_audit.score}/100).">
@@ -129,7 +131,7 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
         </div>
         <div class="grade-box grade-${analysis.security_audit.grade.toLowerCase().replace('+', '-plus')}">
           <div class="grade-letter">${analysis.security_audit.grade}</div>
-          <div class="grade-label">Security Grade (${analysis.security_audit.score}/100)</div>
+          <div class="grade-label">Header Check (${analysis.security_audit.score}/100)</div>
         </div>
       </div>
     </div>
@@ -143,7 +145,8 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
       </section>
 
       <section class="card">
-        <h2>Security & HTTP Header Audit</h2>
+        <h2>HTTP Header Inspection</h2>
+        <p class="subtext">${escapeHTML(analysis.security_audit.label || '')}</p>
         <div class="checks-list">
           ${securityChecks}
         </div>

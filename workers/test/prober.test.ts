@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import { isSafeDomain, normalizeDomain, analyzeDomain } from "../src/lib/prober";
+import { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity } from "../src/lib/prober";
 
 describe("prober", () => {
   it("validates SSRF safety", () => {
@@ -23,5 +23,11 @@ describe("prober", () => {
   it("does not fabricate decision-maker contact emails", async () => {
     const result = await analyzeDomain(env, "example.com");
     expect(result).not.toHaveProperty("contact_emails");
+  });
+
+  it("security audit is labeled as header inspection", () => {
+    const audit = evaluateSecurity({}, null);
+    expect(audit.assessment_type).toBe("header_inspection");
+    expect(audit.label).toContain("header inspection");
   });
 });

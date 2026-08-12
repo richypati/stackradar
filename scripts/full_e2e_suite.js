@@ -106,7 +106,7 @@ async function scanAndVerify(page, domain, stageName) {
   await page.waitForSelector('#live-result .status-badge', { visible: true, timeout: 60000 });
   const text = await page.$eval('#live-result', el => el.textContent || '');
   await assert(text.includes(domain), stageName, `Scan results should mention ${domain}`);
-  await assert(text.toUpperCase().includes('SECURITY'), stageName, 'Scan results should render a security grade');
+  await assert(text.toUpperCase().includes('HEADER'), stageName, 'Scan results should render a header-check result');
   log(`   ✓ Live scan rendered for ${domain}`);
 }
 

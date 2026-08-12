@@ -88,7 +88,7 @@ function renderScanResults(data, container) {
         </div>
         <div class="grade-box grade-${data.security_audit.grade.toLowerCase().replace('+', '-plus')}">
           <div class="grade-letter">${data.security_audit.grade}</div>
-          <div class="grade-label">Security (${data.security_audit.score}/100)</div>
+          <div class="grade-label">Header Check (${data.security_audit.score}/100)</div>
         </div>
       </div>
     </div>

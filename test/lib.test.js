@@ -26,7 +26,7 @@ const db = require('../lib/db');
 const seo = require('../lib/seo');
 const payments = require('../lib/payments');
 const { SIGNATURES, matchSignatures } = require('../lib/signatures');
-const { isSafeDomain, normalizeDomain, analyzeDomain } = require('../lib/prober');
+const { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity } = require('../lib/prober');
 const { runMaintenanceCycle } = require('../lib/monitor');
 
 let passed = 0;
@@ -153,6 +153,8 @@ async function testSeo() {
     security_audit: {
       grade: 'A+',
       score: 92,
+      assessment_type: 'header_inspection',
+      label: 'HTTP header inspection (not a penetration test)',
       checks: [
         { name: 'HSTS Header', status: 'pass', detail: 'enabled' },
         { name: 'X-Frame-Options', status: 'fail', detail: 'missing' }
@@ -167,7 +169,8 @@ async function testSeo() {
     assert.ok(html.includes('example.com'), 'report should contain the domain');
     assert.ok(html.includes('StackRadar'), 'report should be branded');
     assert.ok(html.includes('Next.js') && html.includes('Web Framework'), 'report should render tech badges');
-    assert.ok(html.includes('Security Grade (92/100)'), 'report should render the security grade');
+    assert.ok(html.includes('Header Check (92/100)'), 'report should render the header-check grade');
+    assert.ok(html.includes('HTTP header inspection (not a penetration test)'), 'report should render the honest header-inspection label');
     assert.ok(html.includes('https://stackradar.io/report/example.com'), 'report should include canonical url');
     assert.ok(!html.includes('Report Generation Error'), 'report should not contain error text');
   });
@@ -387,6 +390,12 @@ async function testProber() {
     assert.strictEqual(normalizeDomain('127.0.0.1'), null, 'IP should normalize to null');
     assert.strictEqual(normalizeDomain(null), null);
     assert.strictEqual(normalizeDomain(undefined), null);
+  });
+
+  await test('evaluateSecurity labels the audit as header inspection', () => {
+    const audit = evaluateSecurity({}, null);
+    assert.strictEqual(audit.assessment_type, 'header_inspection');
+    assert.ok(audit.label.includes('header inspection'));
   });
 
   await test('analyzeDomain rejects invalid input before any network', async () => {
