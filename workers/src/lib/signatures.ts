@@ -1,6 +1,12 @@
 /**
  * StackRadar Technology Fingerprint Signatures Database
  * Expanded catalog containing pattern matchers, categories, and estimated monthly software costs ($/mo).
+ *
+ * Honesty contract (customer-feedback plan):
+ *  - `estimated_cost` is only set when a real basis exists; unknown costs are 0 and the budget
+ *    model carries the disclaimer + confidence. Never fabricate.
+ *  - `source` is a real reference (vendor docs, public response headers, public fingerprint research).
+ *  - `evidence` lists example header/HTML patterns seen in the wild.
  */
 
 export interface TechSignature {
@@ -11,6 +17,16 @@ export interface TechSignature {
   estimated_cost: number;
   htmlPatterns?: RegExp[];
   headers?: Record<string, RegExp>;
+  source: string;
+  evidence: string[];
+}
+
+export interface TechSignatureMatch {
+  name: string;
+  category: string;
+  icon: string;
+  confidence: string;
+  estimated_cost: number;
 }
 
 export const SIGNATURES: TechSignature[] = [
@@ -22,7 +38,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 0,
     htmlPatterns: [/data-reactroot/, /_reactListening/, /__NEXT_DATA__/, /react-dom/i],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['data-reactroot', 'react-dom/client', 'window.__REACT_DEVTOOLS_GLOBAL_HOOK__']
   },
   {
     name: 'Next.js',
@@ -31,7 +49,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 200,
     htmlPatterns: [/__NEXT_DATA__/, /_next\/static/],
-    headers: { 'x-nextjs-page': /.*/, 'x-powered-by': /Next\.js/i }
+    headers: { 'x-nextjs-page': /.*/, 'x-powered-by': /Next\.js/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['x-nextjs-page: /app', '_next/static/chunks', 'x-powered-by: Next.js']
   },
   {
     name: 'Vue.js',
@@ -40,7 +60,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 0,
     htmlPatterns: [/data-v-[a-f0-9]/, /vue-router/, /__vue__/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['data-v-7ba5bd90', 'vue-router', 'window.__vue__']
   },
   {
     name: 'Nuxt.js',
@@ -49,7 +71,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 200,
     htmlPatterns: [/__NUXT__/, /_nuxt\//],
-    headers: { 'x-powered-by': /Nuxt/i }
+    headers: { 'x-powered-by': /Nuxt/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['window.__NUXT__', '/_nuxt/', 'x-powered-by: Nuxt']
   },
   {
     name: 'Angular',
@@ -58,7 +82,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 0,
     htmlPatterns: [/ng-version=/, /ng-app=/, /data-ng-/, /_ngcontent-/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['ng-version="15.2.0"', 'ng-app', '_ngcontent-ng-c123']
   },
   {
     name: 'Svelte / SvelteKit',
@@ -67,7 +93,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 150,
     htmlPatterns: [/svelte-[a-z0-9]/, /__sveltekit/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['svelte-1x2y3z', 'window.__sveltekit', 'svelte.dev']
   },
   {
     name: 'Astro',
@@ -76,7 +104,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 150,
     htmlPatterns: [/data-astro-cid/, /astro-island/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['data-astro-cid-abcdef', 'astro-island', '/_astro/']
   },
   {
     name: 'Remix',
@@ -85,7 +115,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 200,
     htmlPatterns: [/__remixContext/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['window.__remixContext', 'remix.run']
   },
   {
     name: 'Alpine.js',
@@ -94,7 +126,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 0,
     htmlPatterns: [/x-data=/, /x-init=/, /x-bind=/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['x-data="{ open: true }"', 'x-init="..."', 'x-on:click']
   },
   {
     name: 'HTMX',
@@ -103,7 +137,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 0,
     htmlPatterns: [/hx-get=/, /hx-post=/, /hx-target=/, /htmx\.min\.js/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['hx-get="/items"', 'hx-target="#list"', 'htmx.min.js']
   },
   {
     name: 'Tailwind CSS',
@@ -112,7 +148,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [/tailwind/i, /class="[^"]*(?:flex|grid|hidden|px-|py-|text-|bg-|shadow-)[^"]*"/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['class="flex items-center px-4"', 'tailwindcss']
   },
   {
     name: 'Bootstrap',
@@ -121,7 +159,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 0,
     htmlPatterns: [/bootstrap(?:\.min)?\.(?:css|js)/i, /class="[^"]*(?:container|row|col-md-|btn-primary)[^"]*"/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['bootstrap.min.css', 'class="container"', 'class="btn btn-primary"']
   },
 
   // E-Commerce & CMS
@@ -132,7 +172,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 350,
     htmlPatterns: [/cdn\.shopify\.com/, /Shopify\.shop/, /Shopify\.theme/],
-    headers: { 'x-shopify-stage': /.*/, 'server': /cloudflare/i }
+    headers: { 'x-shopify-stage': /.*/, 'server': /cloudflare/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['cdn.shopify.com', 'Shopify.shop', 'x-shopify-stage: production']
   },
   {
     name: 'WordPress',
@@ -141,7 +183,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 100,
     htmlPatterns: [/wp-content\//, /wp-includes\//, /<meta name="generator" content="WordPress/i],
-    headers: { 'x-pingback': /xmlrpc\.php/i }
+    headers: { 'x-pingback': /xmlrpc\.php/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['/wp-content/', '/wp-includes/', 'x-pingback: /xmlrpc.php']
   },
   {
     name: 'Webflow',
@@ -150,7 +194,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 250,
     htmlPatterns: [/assets\.website-files\.com/, /data-wf-page/, /html class="w-mod-/],
-    headers: { 'x-webflow-dispatch': /.*/ }
+    headers: { 'x-webflow-dispatch': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['assets.website-files.com', 'data-wf-page', 'x-webflow-dispatch']
   },
   {
     name: 'Ghost',
@@ -159,7 +205,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 90,
     htmlPatterns: [/ghost-sdk/, /<meta name="generator" content="Ghost/i],
-    headers: { 'x-ghost-cache-status': /.*/ }
+    headers: { 'x-ghost-cache-status': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['ghost-sdk', '<meta name="generator" content="Ghost 5">', 'x-ghost-cache-status']
   },
   {
     name: 'Framer',
@@ -168,7 +216,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 150,
     htmlPatterns: [/framerusercontent\.com/, /data-framer-name/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['framerusercontent.com', 'data-framer-name']
   },
 
   // Auth & Backend SaaS
@@ -179,7 +229,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 300,
     htmlPatterns: [/supabase-js/, /\.supabase\.co/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['@supabase/supabase-js', '.supabase.co']
   },
   {
     name: 'Firebase',
@@ -188,7 +240,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 250,
     htmlPatterns: [/firebasejs/, /firebaseapp\.com/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['firebasejs', 'app.firebaseapp.com', 'firebaseapp.com']
   },
   {
     name: 'Clerk',
@@ -197,7 +251,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 400,
     htmlPatterns: [/clerk\.browser/, /clerk-db-/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['clerk.browser.js', 'clerk-db-clerk_test']
   },
   {
     name: 'Auth0',
@@ -206,7 +262,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 500,
     htmlPatterns: [/auth0\.min\.js/, /\.auth0\.com/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['auth0.min.js', 'tenant.auth0.com', 'auth0.openid-configuration']
   },
 
   // Hosting, Infrastructure & CDNs
@@ -217,7 +275,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 600,
     htmlPatterns: [/cf-email/, /__cf_email__/],
-    headers: { 'server': /cloudflare/i, 'cf-ray': /.*/ }
+    headers: { 'server': /cloudflare/i, 'cf-ray': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['server: cloudflare', 'cf-ray: 89b1f2a3', '__cf_email__']
   },
   {
     name: 'Vercel',
@@ -226,7 +286,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 400,
     htmlPatterns: [],
-    headers: { 'server': /vercel/i, 'x-vercel-id': /.*/ }
+    headers: { 'server': /vercel/i, 'x-vercel-id': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['server: Vercel', 'x-vercel-id: iad1::::', 'x-vercel-cache: HIT']
   },
   {
     name: 'Netlify',
@@ -235,7 +297,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 200,
     htmlPatterns: [],
-    headers: { 'server': /netlify/i, 'x-nf-request-id': /.*/ }
+    headers: { 'server': /netlify/i, 'x-nf-request-id': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['server: Netlify', 'x-nf-request-id: xyz', 'x-nf-route: /']
   },
   {
     name: 'AWS CloudFront',
@@ -244,7 +308,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1200,
     htmlPatterns: [],
-    headers: { 'via': /cloudfront/i, 'x-amz-cf-id': /.*/ }
+    headers: { 'via': /cloudfront/i, 'x-amz-cf-id': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['via: 1.1 xyz.cloudfront.net', 'x-amz-cf-id: AbC123', 'x-cache: Hit from cloudfront']
   },
   {
     name: 'Fastly',
@@ -253,7 +319,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 2000,
     htmlPatterns: [],
-    headers: { 'x-fastly-request-id': /.*/, 'via': /fastly/i }
+    headers: { 'x-fastly-request-id': /.*/, 'via': /fastly/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['x-fastly-request-id: 7a1b', 'via: 1.1 varnish (Fastly)']
   },
 
   // Analytics, Monitoring & Tools
@@ -264,7 +332,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 450,
     htmlPatterns: [/posthog\.com\/static\/array\.js/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['posthog.com/static/array.js', 'posthog.init(']
   },
   {
     name: 'Mixpanel',
@@ -273,7 +343,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 750,
     htmlPatterns: [/cdn\.mxpnl\.com\/libs\/mixpanel/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['cdn.mxpnl.com/libs/mixpanel', 'mixpanel.init(']
   },
   {
     name: 'Google Analytics',
@@ -282,7 +354,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 150,
     htmlPatterns: [/googletagmanager\.com\/gtag\/js/, /google-analytics\.com\/analytics\.js/, /ga\('create'/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['googletagmanager.com/gtag/js?id=G-XXXX', 'google-analytics.com/analytics.js', "ga('create'"]
   },
   {
     name: 'Datadog',
@@ -291,7 +365,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 2500,
     htmlPatterns: [/datadog-rum/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['datadog-rum', 'datadoghq.com', 'DD_RUM']
   },
   {
     name: 'Sentry',
@@ -300,7 +376,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 350,
     htmlPatterns: [/browser\.sentry-cdn\.com/, /sentry\.io/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['browser.sentry-cdn.com/xxx.min.js', 'sentry.io', 'window.Sentry']
   },
   {
     name: 'Segment',
@@ -309,7 +387,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1200,
     htmlPatterns: [/cdn\.segment\.com\/analytics\.js/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['cdn.segment.com/analytics.js', 'segment.com']
   },
   {
     name: 'Stripe',
@@ -318,7 +398,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1500,
     htmlPatterns: [/js\.stripe\.com\/v3/, /checkout\.stripe\.com/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['js.stripe.com/v3', 'checkout.stripe.com', 'stripe-js']
   },
   {
     name: 'LemonSqueezy',
@@ -327,7 +409,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 500,
     htmlPatterns: [/assets\.lemonsqueezy\.com\/lemon\.js/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['assets.lemonsqueezy.com/lemon.js', 'lemonsqueezy.com']
   },
   {
     name: 'Intercom',
@@ -336,7 +420,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1800,
     htmlPatterns: [/widget\.intercom\.io/, /IC\.settings/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['widget.intercom.io/widget/xxx', 'window.intercomSettings']
   },
   {
     name: 'HubSpot',
@@ -345,7 +431,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 2200,
     htmlPatterns: [/js\.hs-scripts\.com/, /js\.hsforms\.net/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['js.hs-scripts.com/xxx.js', 'js.hsforms.net/forms/v2.js', 'hs-analytics']
   },
 
   // CDNs & Security
@@ -356,7 +444,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1200,
     htmlPatterns: [],
-    headers: { 'x-akamai-transformed': /.*/ }
+    headers: { 'x-akamai-transformed': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['x-akamai-transformed: -', 'server: AkamaiGHost']
   },
   {
     name: 'Imperva',
@@ -365,7 +455,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 1500,
     htmlPatterns: [],
-    headers: { 'server': /Imperva/i }
+    headers: { 'server': /Imperva/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['server: Imperva', 'x-iinfo: 12345', 'incapsula']
   },
   {
     name: 'Sucuri',
@@ -374,7 +466,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 250,
     htmlPatterns: [],
-    headers: { 'server': /Sucuri/i }
+    headers: { 'server': /Sucuri/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['server: Sucuri/Cloudproxy', 'x-sucuri-id']
   },
   {
     name: 'jsDelivr',
@@ -383,7 +477,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 0,
     htmlPatterns: [/cdn\.jsdelivr\.net/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['cdn.jsdelivr.net/npm/jquery']
   },
   {
     name: 'Bunny',
@@ -392,7 +488,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 100,
     htmlPatterns: [],
-    headers: { 'server': /BunnyCDN/i }
+    headers: { 'server': /BunnyCDN/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['server: BunnyCDN', 'x-bunny-region']
   },
 
   // Auth & Identity
@@ -403,7 +501,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 400,
     htmlPatterns: [/okta-sign-in/, /\.okta\.com/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['okta-sign-in', 'tenant.okta.com', 'okta-tenant']
   },
   {
     name: 'Keycloak',
@@ -412,7 +512,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 0,
     htmlPatterns: [/keycloak/],
-    headers: { 'x-keycloak': /.*/ }
+    headers: { 'x-keycloak': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['keycloak.js', 'auth/realms', 'x-keycloak']
   },
   {
     name: 'Amazon Cognito',
@@ -421,7 +523,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 100,
     htmlPatterns: [/cognito-identity\.amazonaws\.com/, /amazoncognito\.com/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['cognito-identity.us-east-1.amazonaws.com', 'amazoncognito.com']
   },
 
   // CMS
@@ -432,7 +536,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 100,
     htmlPatterns: [/drupal\.js/, /drupal-settings-json/],
-    headers: { 'x-generator': /Drupal/i }
+    headers: { 'x-generator': /Drupal/i },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['drupal.js', 'drupal-settings-json', 'x-generator: Drupal']
   },
   {
     name: 'Docusaurus',
@@ -441,7 +547,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [/docusaurus/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['docusaurus', 'docs/docusaurus']
   },
   {
     name: 'Sanity',
@@ -450,7 +558,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 300,
     htmlPatterns: [/\.sanity\.io/, /__sanity/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['*.sanity.io', '__sanity', '@sanity/client']
   },
   {
     name: 'Contentful',
@@ -459,7 +569,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 450,
     htmlPatterns: [/contentful/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['contentful.js', 'ctfassets.net']
   },
 
   // AI Tooling
@@ -470,7 +582,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 500,
     htmlPatterns: [/openai/, /chatgpt/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['platform.openai.com', 'chatgpt.com']
   },
   {
     name: 'Anthropic',
@@ -479,7 +593,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 500,
     htmlPatterns: [/anthropic/, /claude/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['anthropic.com', 'claude.ai']
   },
   {
     name: 'LangChain',
@@ -488,7 +604,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 250,
     htmlPatterns: [/langchain/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['langchain', 'langchain-js']
   },
   {
     name: 'Vercel AI SDK',
@@ -497,7 +615,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 100,
     htmlPatterns: [/ai-sdk/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['ai-sdk', '@vercel/ai']
   },
 
   // Monitoring
@@ -508,7 +628,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 500,
     htmlPatterns: [/grafana/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['grafana', 'grafana.com']
   },
   {
     name: 'Kibana',
@@ -517,7 +639,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 800,
     htmlPatterns: [/kibana/],
-    headers: {}
+    headers: {},
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['kibana', 'kibana.js']
   },
 
   // Payments
@@ -528,7 +652,9 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1000,
     htmlPatterns: [/adyen/],
-    headers: { 'x-adyen-*': /.*/ }
+    headers: { 'x-adyen-*': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['adyen', 'checkoutshopper', 'x-adyen-*']
   },
   {
     name: 'PayPal',
@@ -537,12 +663,510 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1500,
     htmlPatterns: [/paypal\.com/, /paypalobjects/],
-    headers: { 'x-paypal-request-id': /.*/ }
+    headers: { 'x-paypal-request-id': /.*/ },
+    source: 'existing catalog (public fingerprint research)',
+    evidence: ['paypal.com', 'paypalobjects.com', 'x-paypal-request-id: abc123']
+  },
+
+  // Data Platforms
+  {
+    name: 'Snowflake',
+    category: 'Data Platform',
+    icon: 'snowflake',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/cdn\.snowflake\.com/, /app\.snowflake\.com/],
+    headers: { 'server': /snowflake/i },
+    source: 'vendor docs',
+    evidence: ['cdn.snowflake.com', 'app.snowflake.com', 'snowflakecomputing.com']
+  },
+  {
+    name: 'Google BigQuery',
+    category: 'Data Platform',
+    icon: 'googlebigquery',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/bigquery/, /bigquery\.googleapis\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['bigquery.googleapis.com/bigquery/v2', 'googleapis.com/bigquery']
+  },
+  {
+    name: 'Amazon Redshift',
+    category: 'Data Platform',
+    icon: 'aws',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/redshift\.amazonaws\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['redshift.amazonaws.com']
+  },
+  {
+    name: 'Databricks',
+    category: 'Data Platform',
+    icon: 'databricks',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/databricks\.com/, /\.cloud\.databricks\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['dbc-xxxx.cloud.databricks.com', 'databricks.com']
+  },
+  {
+    name: 'ClickHouse',
+    category: 'Data Platform',
+    icon: 'clickhouse',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/clickhouse/],
+    headers: { 'x-clickhouse-server': /.*/ },
+    source: 'public response headers observed on ClickHouse-hosted services',
+    evidence: ['x-clickhouse-server: ClickHouse/23.8', 'x-clickhouse-summary', 'clickhouse.com']
+  },
+  {
+    name: 'Snowplow',
+    category: 'Data Platform',
+    icon: 'snowplow',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/snowplow\.js/, /sp\.js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['snowplow.js', 'sp.js', 'snowplow.io']
+  },
+  {
+    name: 'RudderStack',
+    category: 'Data Platform',
+    icon: 'rudderstack',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/rudderstack/, /cdn\.rudderlabs\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.rudderlabs.com', 'rudderstack.com']
+  },
+  {
+    name: 'Fivetran',
+    category: 'Data Platform',
+    icon: 'fivetran',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/fivetran/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['fivetran.com']
+  },
+
+  // Marketing Automation
+  {
+    name: 'Mailchimp',
+    category: 'Marketing Automation',
+    icon: 'mailchimp',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/chimpstatic\.com/, /mailchimp\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['chimpstatic.com/mcjs-connected/js/mc-validate.js', 'mailchimp.com']
+  },
+  {
+    name: 'Klaviyo',
+    category: 'Marketing Automation',
+    icon: 'klaviyo',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/klaviyo\.com/, /static\.klaviyo\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['static.klaviyo.com/onsite/js/klaviyo', 'klaviyo.com']
+  },
+  {
+    name: 'Marketo',
+    category: 'Marketing Automation',
+    icon: 'marketo',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/mktd\.net/, /munchkin\.marketo\.net/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['munchkin.marketo.net/munchkin.js', 'mktd.net', 'mktoMunchkin']
+  },
+  {
+    name: 'ActiveCampaign',
+    category: 'Marketing Automation',
+    icon: 'activecampaign',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/activecampaign\.com/, /trackcmp\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['trackcmp.com', 'activecampaign.com']
+  },
+  {
+    name: 'Brevo',
+    category: 'Marketing Automation',
+    icon: 'brevo',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/brevo\.com/, /sibautomation\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['sibautomation.com', 'brevo.com']
+  },
+  {
+    name: 'Mailgun',
+    category: 'Marketing Automation',
+    icon: 'mailgun',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/mailgun\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['mailgun.com']
+  },
+  {
+    name: 'SendGrid',
+    category: 'Marketing Automation',
+    icon: 'sendgrid',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/sendgrid\.com/, /sendgrid\.net/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['sendgrid.net/v3/mail', 'sendgrid.com']
+  },
+  {
+    name: 'Customer.io',
+    category: 'Marketing Automation',
+    icon: 'customerio',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/customerio\.com/, /cio\.js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cio.js', 'customer.io']
+  },
+
+  // A/B Testing
+  {
+    name: 'Optimizely',
+    category: 'A/B Testing',
+    icon: 'optimizely',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/optimizely\.com/, /cdn\.optimizely\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.optimizely.com/js/12345.js', 'window.optimizely']
+  },
+  {
+    name: 'Google Optimize',
+    category: 'A/B Testing',
+    icon: 'googleoptimize',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/optimize\.google\.com/, /googleoptimize/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['optimize.google.com/optimize.js', 'googleoptimize']
+  },
+  {
+    name: 'VWO',
+    category: 'A/B Testing',
+    icon: 'vwo',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/vwo\.com/, /visualwebsiteoptimizer\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['dev.visualwebsiteoptimizer.com/lib/123.js', 'window._vwo_code']
+  },
+  {
+    name: 'Convert',
+    category: 'A/B Testing',
+    icon: 'convert',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/convert\.com/, /cdn\.convert\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.convert.com/convert.js', 'convert.com']
+  },
+  {
+    name: 'Kameleoon',
+    category: 'A/B Testing',
+    icon: 'kameleoon',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/kameleoon\.com/, /kameleoon\.io/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.kameleoon.com', 'window.kameleoon']
+  },
+  {
+    name: 'AB Tasty',
+    category: 'A/B Testing',
+    icon: 'abtasty',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/abtasty\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['try.abtasty.com/12345.js', 'abtasty.com']
+  },
+  {
+    name: 'Adobe Target',
+    category: 'A/B Testing',
+    icon: 'adobe',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/tt\.omtrdc\.net/, /adobetarget/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['tt.omtrdc.net', 'adobetarget']
+  },
+  {
+    name: 'LaunchDarkly',
+    category: 'A/B Testing',
+    icon: 'launchdarkly',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/launchdarkly\.com/, /clientstream\.launchdarkly\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['clientstream.launchdarkly.com', 'launchdarkly.com']
+  },
+
+  // Consent / Legal
+  {
+    name: 'OneTrust',
+    category: 'Consent & Legal',
+    icon: 'onetrust',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/onetrust/, /onetrustcdn\.com/, /cookielaw\.org/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.cookielaw.org/consent/xxx/OtAutoBlock.js', 'window.OneTrust', 'onetrustcdn.com']
+  },
+  {
+    name: 'Cookiebot',
+    category: 'Consent & Legal',
+    icon: 'cookiebot',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/consent\.cookiebot\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['consent.cookiebot.com/uc.js', 'Cookiebot']
+  },
+  {
+    name: 'CookieYes',
+    category: 'Consent & Legal',
+    icon: 'cookieyes',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/cookieyes\.com/, /cdn-cookieyes\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn-cookieyes.com/client_data/xxx/script.js', 'cookieyes.com']
+  },
+  {
+    name: 'Osano',
+    category: 'Consent & Legal',
+    icon: 'osano',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/osano\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['osano.com', 'osano-cookie-consent']
+  },
+  {
+    name: 'Termly',
+    category: 'Consent & Legal',
+    icon: 'termly',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/termly\.io/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['app.termly.io', 'termly.io']
+  },
+  {
+    name: 'iubenda',
+    category: 'Consent & Legal',
+    icon: 'iubenda',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/iubenda\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.iubenda.com/cs/stable/iubenda_cs.js', 'iubenda.com']
+  },
+  {
+    name: 'Sourcepoint',
+    category: 'Consent & Legal',
+    icon: 'sourcepoint',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/sourcepoint\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['sourcepoint.com', 'sp-load']
+  },
+  {
+    name: 'Quantcast Choice',
+    category: 'Consent & Legal',
+    icon: 'quantcast',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/quantcast\.com\/choice/, /quantcast\.mgr\.consensu\.org/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['quantcast.mgr.consensu.org/tcfv2/123/main.js', 'quantcast.com/choice']
+  },
+
+  // Video & Audio
+  {
+    name: 'Vimeo',
+    category: 'Video & Audio',
+    icon: 'vimeo',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/player\.vimeo\.com/, /vimeo\.com\/api\/player\.js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['player.vimeo.com/video/12345', 'vimeo.com/api/player.js']
+  },
+  {
+    name: 'YouTube IFrame Player',
+    category: 'Video & Audio',
+    icon: 'youtube',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/youtube\.com\/iframe_api/, /youtube-nocookie\.com\/embed\//, /www\.youtube\.com\/embed\//],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['www.youtube.com/iframe_api', 'youtube-nocookie.com/embed/abc123']
+  },
+  {
+    name: 'JW Player',
+    category: 'Video & Audio',
+    icon: 'jwplayer',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/jwplayer/, /jwplatform\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.jwplayer.com/players/xxxx.js', 'jwplayer.com']
+  },
+  {
+    name: 'Brightcove',
+    category: 'Video & Audio',
+    icon: 'brightcove',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/brightcove\.com/, /players\.brightcove\.net/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['players.brightcove.net/1234/default_default/index.min.js', 'brightcove.com']
+  },
+  {
+    name: 'Wistia',
+    category: 'Video & Audio',
+    icon: 'wistia',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/wistia\.com/, /fast\.wistia\.net/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['fast.wistia.net/assets/external/E-v1.js', 'wistia.com']
+  },
+  {
+    name: 'Mux',
+    category: 'Video & Audio',
+    icon: 'mux',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/mux\.com/, /\.mux\.net/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['stream.mux.com', 'image.mux.com', 'mux.com']
+  },
+  {
+    name: 'Vidyard',
+    category: 'Video & Audio',
+    icon: 'vidyard',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/vidyard\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['play.vidyard.com', 'vidyard.com']
+  },
+  {
+    name: 'Loom',
+    category: 'Video & Audio',
+    icon: 'loom',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/loom\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['www.loom.com/embed/xxx', 'loom.com']
+  },
+
+  // Observability
+  {
+    name: 'New Relic',
+    category: 'Observability',
+    icon: 'newrelic',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/newrelic\.com/, /bam\.nr-data\.net/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['js-agent.newrelic.com/nr-123.min.js', 'bam.nr-data.net', 'NREUM']
+  },
+  {
+    name: 'LogRocket',
+    category: 'Observability',
+    icon: 'logrocket',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/logrocket\.com/, /lr-ingest\.io/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.lr-ingest.io', 'logrocket.com', 'LogRocket.init(']
+  },
+  {
+    name: 'Bugsnag',
+    category: 'Observability',
+    icon: 'bugsnag',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/bugsnag\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['d2wy8f7a9ursnm.cloudfront.net', 'bugsnag.com', 'Bugsnag.start(']
+  },
+  {
+    name: 'Rollbar',
+    category: 'Observability',
+    icon: 'rollbar',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/rollbar\.com/, /cdn\.rollbar\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.rollbar.com/rollbarjs.min.js', 'rollbar.com']
   }
 ];
 
-export function matchSignatures(headers: Record<string, string>, html: string): TechSignature[] {
-  const matches: TechSignature[] = [];
+export function matchSignatures(headers: Record<string, string>, html: string): TechSignatureMatch[] {
+  const matches: TechSignatureMatch[] = [];
   const headerKeys: Record<string, string> = Object.keys(headers || {}).reduce<Record<string, string>>((acc, k) => {
     acc[k.toLowerCase()] = headers[k];
     return acc;

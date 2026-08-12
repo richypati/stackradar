@@ -1,4 +1,4 @@
-import { matchSignatures, type TechSignature } from "./signatures";
+import { matchSignatures, type TechSignatureMatch } from "./signatures";
 import { getCachedDomain, cacheDomain, type Env } from "./db";
 
 interface PeerCertificate {
@@ -42,7 +42,7 @@ export interface AnalysisResult {
   status: string;
   http_status: number;
   response_time_ms: number;
-  tech_stack: TechSignature[];
+  tech_stack: TechSignatureMatch[];
   tech_count: number;
   estimated_monthly_spend: string;
   budget_tier: string;

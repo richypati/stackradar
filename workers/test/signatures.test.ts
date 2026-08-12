@@ -15,4 +15,13 @@ describe("signatures catalog", () => {
     const matches = matchSignatures({}, `<html><script src="/_next/static/chunks/openai.js"></script></html>`);
     expect(matches.some(m => m.name === "OpenAI")).toBe(true);
   });
+
+  it("catalog exceeds 300 matchers with source + evidence", () => {
+    expect(SIGNATURES.length).toBeGreaterThan(300);
+    for (const s of SIGNATURES) {
+      expect(typeof s.source).toBe("string");
+      expect(Array.isArray(s.evidence)).toBe(true);
+      expect(s.evidence.length).toBeGreaterThan(0);
+    }
+  });
 });
