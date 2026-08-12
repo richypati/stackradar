@@ -357,7 +357,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (method !== "GET") return notFound(request);
     const auth = await authenticateApiKey(request, env);
     if (!auth.ok) return auth.response;
-    const list = await getRecentVisitors(env, 30);
+    const list = await getRecentVisitors(env, 30, auth.record.user_email);
     return jsonResponse(200, { success: true, count: list.length, data: list }, VISITOR_CORS_HEADERS);
   }
 
@@ -405,8 +405,12 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (method !== "GET") return notFound(request);
     const auth = await authenticateApiKey(request, env);
     if (!auth.ok) return auth.response;
-    const email = url.searchParams.get("email") || "demo@stackradar.io";
-    const data = await getStackChanges(env, email);
+    const owner = auth.record.user_email;
+    const email = url.searchParams.get("email");
+    let data = await getStackChanges(env, owner);
+    if (email && email !== owner) {
+      data = data.filter((c) => c.user_email === email);
+    }
     return jsonResponse(200, { success: true, count: data.length, data });
   }
 
@@ -414,8 +418,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (method !== "GET") return notFound(request);
     const auth = await authenticateApiKey(request, env);
     if (!auth.ok) return auth.response;
-    const email = url.searchParams.get("email") || "demo@stackradar.io";
-    const list = await getTrackedDomains(env, email);
+    const email = url.searchParams.get("email") ?? undefined;
+    const list = await getTrackedDomains(env, email, auth.record.user_email);
     return jsonResponse(200, { success: true, count: list.length, data: list });
   }
 

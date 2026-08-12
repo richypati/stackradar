@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS visitor_logs (
   domain TEXT NOT NULL,
   page_path TEXT NOT NULL,
   estimated_spend TEXT,
+  owner_email TEXT NOT NULL DEFAULT 'demo@stackradar.io',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS tracked_domains (
   last_tech_count INTEGER DEFAULT 0,
   stack_snapshot TEXT,
   webhook_url TEXT,
+  owner_email TEXT NOT NULL DEFAULT 'demo@stackradar.io',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -50,6 +52,7 @@ CREATE TABLE IF NOT EXISTS stack_changes (
   domain TEXT NOT NULL,
   added TEXT,
   removed TEXT,
+  owner_email TEXT NOT NULL DEFAULT 'demo@stackradar.io',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -103,4 +103,35 @@ describe("db", () => {
     const visitors = await getRecentVisitors(env, 50);
     expect(visitors.some((v) => v.domain === "negative.example.com")).toBe(false);
   });
+
+  test("visitor rows are scoped to the owning account", async () => {
+    await logVisitor(env, "198.51.100.66", "owner-a.com", "/", "$1 / mo", "owner-a@test.io");
+    await logVisitor(env, "198.51.100.67", "demo-only.com", "/", "$2 / mo");
+
+    const ownerFeed = await getRecentVisitors(env, 50, "owner-a@test.io");
+    expect(ownerFeed.length).toBeGreaterThan(0);
+    expect(ownerFeed.every((v) => v.owner_email === "owner-a@test.io")).toBe(true);
+    expect(ownerFeed.some((v) => v.domain === "demo-only.com")).toBe(false);
+
+    const demoFeed = await getRecentVisitors(env, 50, "demo@stackradar.io");
+    expect(demoFeed.some((v) => v.domain === "demo-only.com")).toBe(true);
+    expect(demoFeed.some((v) => v.domain === "owner-a.com")).toBe(false);
+  });
+
+  test("visitor/feed is scoped to the authenticated key owner", async () => {
+    const key = await createApiKey(env, "owner@test.io", "free");
+    await logVisitor(env, "198.51.100.80", "sandbox-visitor.com", "/", "$0 / mo");
+    await logVisitor(env, "198.51.100.81", "owner-visitor.com", "/", "$0 / mo", "owner@test.io");
+
+    const res = await handleApi(
+      new Request("https://example.com/api/v1/visitor/feed", { headers: { "x-api-key": key.key } }),
+      env as unknown as PaymentEnv,
+      fakeCtx(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: Array<{ owner_email: string; domain: string }> };
+    expect(body.data.length).toBeGreaterThan(0);
+    expect(body.data.every((v) => v.owner_email === "owner@test.io")).toBe(true);
+    expect(body.data.some((v) => v.domain === "sandbox-visitor.com")).toBe(false);
+  });
 });

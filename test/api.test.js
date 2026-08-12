@@ -385,6 +385,34 @@ async function testVisitors() {
     assert.ok(Number.isInteger(delJson.deleted), 'response should report the number of purged rows');
   });
 
+  await test('visitor rows are scoped to the owning account', async () => {
+    await jpost('/api/v1/visitor/identify', { domain: 'stripe.com' }); // demo owner
+    const feed = await fetch(`${BASE_URL}/api/v1/visitor/feed`);
+    const json = await feed.json();
+    assert.ok(json.data.every(v => v.owner_email === 'demo@stackradar.io'));
+  });
+
+  await test('visitor feed is scoped to the key owner, never leaking other owners', async () => {
+    const ownerEmail = 'owner@test.io';
+    // Seed a row belonging to a distinct owner (simulating their visitor data).
+    const conn = new Database(TEST_DB);
+    conn.prepare("INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend, owner_email, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run('203.0.113.77', 'owner-only.example.com', '/', '$0 / mo', ownerEmail, new Date().toISOString());
+    conn.close();
+
+    const gen = await jpost('/api/v1/keys/generate', { email: ownerEmail, tier: 'free' });
+    assert.strictEqual(gen.status, 200);
+    const ownerKey = (await gen.json()).data.key;
+
+    const ownerFeed = await (await fetch(`${BASE_URL}/api/v1/visitor/feed`, { headers: { 'x-api-key': ownerKey } })).json();
+    assert.ok(ownerFeed.data.some(v => v.domain === 'owner-only.example.com'), 'owner key should see its own rows');
+    assert.ok(ownerFeed.data.every(v => v.owner_email === ownerEmail), 'owner feed must only contain owner rows');
+
+    const sandboxFeed = await (await fetch(`${BASE_URL}/api/v1/visitor/feed`)).json();
+    assert.ok(sandboxFeed.data.every(v => v.owner_email === 'demo@stackradar.io'), 'sandbox feed must only contain demo rows');
+    assert.ok(!sandboxFeed.data.some(v => v.domain === 'owner-only.example.com'), 'sandbox feed must not leak owner rows');
+  });
+
   await test('PRIVACY_RETENTION_DAYS > 90 is clamped to a 90-day window', async () => {
     // Seed a row exactly 120 days old (older than the 90-day cap) directly in the shared DB.
     const conn = new Database(TEST_DB);

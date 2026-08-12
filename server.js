@@ -253,7 +253,7 @@ app.post('/api/v1/visitor/identify', async (req, res) => {
 
 // Visitor Feed API
 app.get('/api/v1/visitor/feed', authenticateApiKey, (req, res) => {
-  const list = getRecentVisitors(30);
+  const list = getRecentVisitors(30, req.apiKeyRecord.user_email);
   res.json({ success: true, count: list.length, data: list });
 });
 
@@ -287,8 +287,9 @@ app.post('/api/v1/alerts/track', (req, res) => {
 });
 
 app.get('/api/v1/alerts/list', authenticateApiKey, (req, res) => {
-  const email = req.query.email || 'demo@stackradar.io';
-  const list = getTrackedDomains(email);
+  const owner = req.apiKeyRecord.user_email;
+  const email = req.query.email || undefined;
+  const list = getTrackedDomains(email, owner);
   res.json({ success: true, count: list.length, data: list });
 });
 

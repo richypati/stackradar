@@ -31,6 +31,7 @@ export interface VisitorRow {
   domain: string;
   page_path: string;
   estimated_spend: string | null;
+  owner_email: string;
   created_at: string;
 }
 
@@ -41,6 +42,7 @@ export interface TrackedDomainRow {
   last_tech_count: number;
   stack_snapshot: string | null;
   webhook_url: string | null;
+  owner_email: string;
   created_at: string;
 }
 
@@ -50,6 +52,7 @@ export interface StackChangeRow {
   domain: string;
   added: string | null;
   removed: string | null;
+  owner_email: string;
   created_at: string;
 }
 
@@ -226,10 +229,10 @@ export async function getSystemStats(env: Env): Promise<{ totalCached: number; t
   };
 }
 
-export async function logVisitor(env: Env, ip: string, domain: string, path: string, spend?: string): Promise<void> {
+export async function logVisitor(env: Env, ip: string, domain: string, path: string, spend?: string, owner = "demo@stackradar.io"): Promise<void> {
   await env.DB.prepare(
-    "INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(ip, domain, path, spend ?? null, new Date().toISOString()).run();
+    "INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend, owner_email, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(ip, domain, path, spend ?? null, owner, new Date().toISOString()).run();
 }
 
 export async function purgeOldVisitors(env: Env, retentionDays: number) {
@@ -246,22 +249,38 @@ export async function deleteVisitorRows(env: Env, ip?: string) {
   return res.meta.changes;
 }
 
-export async function getRecentVisitors(env: Env, limit = 20): Promise<VisitorRow[]> {
-  const res = await env.DB.prepare("SELECT * FROM visitor_logs ORDER BY created_at DESC LIMIT ?")
-    .bind(limit)
-    .all();
+export async function getRecentVisitors(env: Env, limit = 20, owner?: string): Promise<VisitorRow[]> {
+  const res = owner
+    ? await env.DB.prepare("SELECT * FROM visitor_logs WHERE owner_email = ? ORDER BY created_at DESC LIMIT ?")
+        .bind(owner, limit)
+        .all()
+    : await env.DB.prepare("SELECT * FROM visitor_logs ORDER BY created_at DESC LIMIT ?")
+        .bind(limit)
+        .all();
   return res.results as unknown as VisitorRow[];
 }
 
-export async function addTrackedDomain(env: Env, email: string, domain: string, webhookUrl?: string): Promise<void> {
-  await env.DB.prepare("INSERT INTO tracked_domains (user_email, domain, webhook_url) VALUES (?, ?, ?)")
-    .bind(email, domain, webhookUrl ?? null)
+export async function addTrackedDomain(env: Env, email: string, domain: string, webhookUrl?: string, owner?: string): Promise<void> {
+  await env.DB.prepare("INSERT INTO tracked_domains (user_email, domain, webhook_url, owner_email) VALUES (?, ?, ?, ?)")
+    .bind(email, domain, webhookUrl ?? null, owner ?? email)
     .run();
 }
 
-export async function getTrackedDomains(env: Env, email = "demo@stackradar.io"): Promise<TrackedDomainRow[]> {
-  const res = await env.DB.prepare("SELECT * FROM tracked_domains WHERE user_email = ? ORDER BY created_at DESC")
-    .bind(email)
+export async function getTrackedDomains(env: Env, email?: string, owner?: string): Promise<TrackedDomainRow[]> {
+  if (owner) {
+    // The owner always wins; the legacy email param narrows within their rows.
+    const res = email
+      ? await env.DB.prepare("SELECT * FROM tracked_domains WHERE owner_email = ? AND user_email = ? ORDER BY created_at DESC")
+          .bind(owner, email)
+          .all()
+      : await env.DB.prepare("SELECT * FROM tracked_domains WHERE owner_email = ? ORDER BY created_at DESC")
+          .bind(owner)
+          .all();
+    return res.results as unknown as TrackedDomainRow[];
+  }
+  const ownerFilter = email ?? "demo@stackradar.io";
+  const res = await env.DB.prepare("SELECT * FROM tracked_domains WHERE owner_email = ? ORDER BY created_at DESC")
+    .bind(ownerFilter)
     .all();
   return res.results as unknown as TrackedDomainRow[];
 }
@@ -284,16 +303,16 @@ export async function getTrackedSnapshot(env: Env, email: string, domain: string
   return row ? row.stack_snapshot : null;
 }
 
-export async function logStackChange(env: Env, email: string, domain: string, added: string[], removed: string[]): Promise<void> {
-  await env.DB.prepare("INSERT INTO stack_changes (user_email, domain, added, removed) VALUES (?, ?, ?, ?)")
-    .bind(email, domain, JSON.stringify(added), JSON.stringify(removed))
+export async function logStackChange(env: Env, email: string, domain: string, added: string[], removed: string[], owner?: string): Promise<void> {
+  await env.DB.prepare("INSERT INTO stack_changes (user_email, domain, added, removed, owner_email) VALUES (?, ?, ?, ?, ?)")
+    .bind(email, domain, JSON.stringify(added), JSON.stringify(removed), owner ?? email)
     .run();
 }
 
-export async function getStackChanges(env: Env, email?: string): Promise<StackChangeRow[]> {
-  const res = email
-    ? await env.DB.prepare("SELECT * FROM stack_changes WHERE user_email = ? ORDER BY created_at DESC LIMIT 50")
-        .bind(email)
+export async function getStackChanges(env: Env, owner?: string): Promise<StackChangeRow[]> {
+  const res = owner
+    ? await env.DB.prepare("SELECT * FROM stack_changes WHERE owner_email = ? ORDER BY created_at DESC LIMIT 50")
+        .bind(owner)
         .all()
     : await env.DB.prepare("SELECT * FROM stack_changes ORDER BY created_at DESC LIMIT 50").all();
   return res.results as unknown as StackChangeRow[];
