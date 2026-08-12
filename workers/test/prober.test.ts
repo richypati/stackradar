@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity } from "../src/lib/prober";
+import { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity, computeBudgetModel } from "../src/lib/prober";
 
 describe("prober", () => {
   it("validates SSRF safety", () => {
@@ -29,5 +29,19 @@ describe("prober", () => {
     const audit = evaluateSecurity({}, null);
     expect(audit.assessment_type).toBe("header_inspection");
     expect(audit.label).toContain("header inspection");
+  });
+
+  it("budget estimate carries a transparent model + disclaimer", () => {
+    const low = computeBudgetModel([{ name: "Next.js", estimated_cost: 200 }]);
+    expect(low.estimated_total_usd).toBe(200);
+    expect(low.tier).toBe("Bootstrap (<$800/mo)");
+    expect(low.method).toBe("catalog_estimate");
+    expect(low.confidence).toBe("low");
+    expect(low.disclaimer).toContain("estimate");
+
+    const high = computeBudgetModel(
+      Array.from({ length: 10 }, (_, i) => ({ name: `T${i}`, estimated_cost: 1000 })),
+    );
+    expect(high.confidence).toBe("high");
   });
 });

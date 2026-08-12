@@ -29,6 +29,14 @@ interface SecurityAudit {
   label: string;
 }
 
+export interface BudgetModel {
+  estimated_total_usd: number;
+  tier: string;
+  confidence: "low" | "medium" | "high";
+  method: "catalog_estimate";
+  disclaimer: string;
+}
+
 export interface AnalysisResult {
   domain: string;
   status: string;
@@ -39,6 +47,7 @@ export interface AnalysisResult {
   estimated_monthly_spend: string;
   budget_tier: string;
   total_cost_usd: number;
+  budget_model: BudgetModel;
   security_audit: SecurityAudit;
   server_header: string;
   analyzed_at: string;
@@ -181,6 +190,20 @@ export function evaluateSecurity(headers: Record<string, string>, cert: PeerCert
   };
 }
 
+export function computeBudgetModel(detectedTech: { name: string; estimated_cost?: number }[]): BudgetModel {
+  const totalCost = detectedTech.reduce((sum, t) => sum + (t.estimated_cost || 0), 0);
+  const tier = totalCost >= 3000 ? "Enterprise ($3,000+/mo)"
+    : totalCost >= 800 ? "Growth ($800–$3,000/mo)" : "Bootstrap (<$800/mo)";
+  const confidence = detectedTech.length >= 10 ? "high" : detectedTech.length >= 3 ? "medium" : "low";
+  return {
+    estimated_total_usd: totalCost,
+    tier,
+    confidence,
+    method: "catalog_estimate",
+    disclaimer: "estimated from a public signature catalog; not a verified spend figure.",
+  };
+}
+
 export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh = false): Promise<AnalysisResult> {
   const domain = normalizeDomain(inputDomain);
   if (!domain) {
@@ -200,13 +223,8 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
   const security = evaluateSecurity(res.headers, res.cert);
 
   // Calculate Estimated Monthly Tech Budget
-  const totalCost = detectedTech.reduce((sum, t) => sum + (t.estimated_cost || 0), 0);
-  const budgetTier =
-    totalCost >= 3000
-      ? "Enterprise ($3,000+/mo)"
-      : totalCost >= 800
-        ? "Growth ($800–$3,000/mo)"
-        : "Bootstrap (<$800/mo)";
+  const budget_model = computeBudgetModel(detectedTech);
+  const totalCost = budget_model.estimated_total_usd;
 
   const result: AnalysisResult = {
     domain,
@@ -216,8 +234,9 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
     tech_stack: detectedTech,
     tech_count: detectedTech.length,
     estimated_monthly_spend: `$${totalCost.toLocaleString()} / mo`,
-    budget_tier: budgetTier,
+    budget_tier: budget_model.tier,
     total_cost_usd: totalCost,
+    budget_model,
     security_audit: security,
     server_header: res.headers["server"] || "Protected / Hidden",
     analyzed_at: new Date().toISOString(),

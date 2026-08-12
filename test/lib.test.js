@@ -26,7 +26,7 @@ const db = require('../lib/db');
 const seo = require('../lib/seo');
 const payments = require('../lib/payments');
 const { SIGNATURES, matchSignatures } = require('../lib/signatures');
-const { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity } = require('../lib/prober');
+const { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity, computeBudgetModel } = require('../lib/prober');
 const { runMaintenanceCycle } = require('../lib/monitor');
 
 let passed = 0;
@@ -396,6 +396,20 @@ async function testProber() {
     const audit = evaluateSecurity({}, null);
     assert.strictEqual(audit.assessment_type, 'header_inspection');
     assert.ok(audit.label.includes('header inspection'));
+  });
+
+  await test('computeBudgetModel returns transparent tiers, confidence & disclaimer', () => {
+    const low = computeBudgetModel([{ name: 'Next.js', estimated_cost: 200 }]);
+    assert.strictEqual(low.estimated_total_usd, 200);
+    assert.strictEqual(low.tier, 'Bootstrap (<$800/mo)');
+    assert.strictEqual(low.method, 'catalog_estimate');
+    assert.strictEqual(low.confidence, 'low');
+    assert.ok(low.disclaimer.includes('estimate'), 'disclaimer should mention estimate');
+
+    const high = computeBudgetModel(
+      Array.from({ length: 10 }, (_, i) => ({ name: `T${i}`, estimated_cost: 1000 }))
+    );
+    assert.strictEqual(high.confidence, 'high');
   });
 
   await test('analyzeDomain rejects invalid input before any network', async () => {
