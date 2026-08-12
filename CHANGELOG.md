@@ -4,6 +4,20 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.4.1] - 2026-08-12 (Org UI, Visitor Identify Hardening)
+
+### Added
+- **Organizations & Team UI** in the developer dashboard: create org, activate, member invites with roles, and org-scoped key/member views (the v6.4.0 teams API is now usable in the browser).
+
+### Security
+- **`/api/v1/visitor/identify` hardened**: rate-limited (30/min), and enrichment only ever runs on a plausible, validated client IP (`CF-Connecting-IP` preferred on the Worker) — no spoofable/poisoned `visitor_logs.company`, no unbounded outbound lookups.
+- **Stored-XSS fix**: dashboard toasts render via `textContent`; org/member/domain strings are always escaped.
+
+### Fixed
+- Org row event binding de-duplicated (Members/Keys toggle no longer double-fires); org path-id strictness aligned across runtimes; verify/resend copy and rate-limit UX corrected.
+
+---
+
 ## [v6.4.0] - 2026-08-12 (Data Quality, Accounts Recovery & Teams)
 
 ### Added
