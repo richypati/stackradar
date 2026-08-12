@@ -32,6 +32,17 @@ import { createStripeCheckoutSession, generateKeyActivationEmail, type PaymentEn
 
 type JsonObject = Record<string, unknown>;
 
+const VISITOR_CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Max-Age": "86400",
+};
+
+function visitorPreflight(): Response {
+  return new Response(null, { status: 204, headers: VISITOR_CORS_HEADERS });
+}
+
 function jsonResponse(status: number, body: unknown, headers?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -131,6 +142,13 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
   const url = new URL(request.url);
   const { pathname } = url;
   const method = request.method;
+
+  // ----- CORS preflight for the cross-origin visitor embed -----
+  if (method === "OPTIONS") {
+    if (pathname === "/api/v1/visitor/identify" || pathname === "/api/v1/visitor/feed") {
+      return visitorPreflight();
+    }
+  }
 
   // ----- Static SEO / SSR routes -----
   if (pathname === "/sitemap.xml") {
@@ -309,17 +327,17 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       const analysis = await analyzeDomain(env, domain, false);
       const spend = analysis.estimated_monthly_spend || "$0 / mo";
       await logVisitor(env, ip, domain, path, spend);
-      return jsonResponse(200, { success: true, identified_domain: domain, estimated_spend: spend });
+      return jsonResponse(200, { success: true, identified_domain: domain, estimated_spend: spend }, VISITOR_CORS_HEADERS);
     } catch (e) {
       await logVisitor(env, ip, domain, path, "$0 / mo");
-      return jsonResponse(200, { success: true, identified_domain: domain, estimated_spend: "$0 / mo" });
+      return jsonResponse(200, { success: true, identified_domain: domain, estimated_spend: "$0 / mo" }, VISITOR_CORS_HEADERS);
     }
   }
 
   if (pathname === "/api/v1/visitor/feed") {
     if (method !== "GET") return notFound(request);
     const list = await getRecentVisitors(env, 30);
-    return jsonResponse(200, { success: true, count: list.length, data: list });
+    return jsonResponse(200, { success: true, count: list.length, data: list }, VISITOR_CORS_HEADERS);
   }
 
   if (pathname === "/api/v1/privacy/visitors") {
