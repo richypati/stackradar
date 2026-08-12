@@ -2834,6 +2834,553 @@ export const SIGNATURES: TechSignature[] = [
     headers: { 'x-powered-by': /Phusion Passenger/i },
     source: 'public response headers',
     evidence: ['x-powered-by: Phusion Passenger']
+  },
+  {
+    name: 'Node.js',
+    category: 'Web Server',
+    icon: 'nodejs',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'x-powered-by': /Node\.js/i },
+    source: 'public response headers',
+    evidence: ['x-powered-by: Node.js']
+  },
+  {
+    name: 'OpenResty',
+    category: 'Web Server',
+    icon: 'openresty',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /openresty\/?[0-9.]*/i },
+    source: 'public response headers',
+    evidence: ['server: openresty/1.21']
+  },
+  {
+    name: 'Traefik',
+    category: 'Web Server',
+    icon: 'traefik',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /traefik/i },
+    source: 'public response headers',
+    evidence: ['server: traefik']
+  },
+  {
+    name: 'HAProxy',
+    category: 'Web Server',
+    icon: 'haproxy',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /HAProxy/i },
+    source: 'public response headers',
+    evidence: ['server: HAProxy']
+  },
+  {
+    name: 'Varnish',
+    category: 'Web Server',
+    icon: 'varnish',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'via': /varnish/i, 'x-varnish': /.*/ },
+    source: 'public response headers',
+    evidence: ['via: 1.1 varnish-v4', 'x-varnish: 1234']
+  },
+  {
+    name: 'Uvicorn',
+    category: 'Web Server',
+    icon: 'uvicorn',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /uvicorn/i },
+    source: 'public response headers',
+    evidence: ['server: uvicorn']
+  },
+  {
+    name: 'Werkzeug',
+    category: 'Web Server',
+    icon: 'werkzeug',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /Werkzeug/i },
+    source: 'public response headers',
+    evidence: ['server: Werkzeug/2.3.6']
+  },
+  {
+    name: 'Tornado',
+    category: 'Web Server',
+    icon: 'tornado',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /TornadoServer/i },
+    source: 'public response headers',
+    evidence: ['server: TornadoServer/6.3']
+  },
+  {
+    name: 'Go net/http',
+    category: 'Web Server',
+    icon: 'go',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /Go-http-client/i },
+    source: 'public response headers',
+    evidence: ['server: Go-http-client/1.1']
+  },
+  {
+    name: 'Bun',
+    category: 'Web Server',
+    icon: 'bun',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /bun\/?[0-9.]*/i },
+    source: 'public response headers',
+    evidence: ['server: bun/1.0.0']
+  },
+  {
+    name: 'Envoy Proxy',
+    category: 'Web Server',
+    icon: 'envoy',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [],
+    headers: { 'server': /envoy/i },
+    source: 'public response headers',
+    evidence: ['server: envoy']
+  },
+
+  // UI Frameworks (fill gaps)
+  {
+    name: 'Material UI',
+    category: 'UI Framework',
+    icon: 'mui',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/material-ui/, /@mui\//, /Mui[A-Z]/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['@mui/material', 'MuiButton-root', 'material-ui']
+  },
+  {
+    name: 'Chakra UI',
+    category: 'UI Framework',
+    icon: 'chakra',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/chakra-ui/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['chakra-ui', '@chakra-ui/react']
+  },
+  {
+    name: 'Radix UI',
+    category: 'UI Framework',
+    icon: 'radix',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/@radix-ui/, /radix-/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['@radix-ui/react', 'radix-ui.com']
+  },
+  {
+    name: 'shadcn/ui',
+    category: 'UI Framework',
+    icon: 'shadcn',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/shadcn/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['shadcn/ui', 'ui.shadcn.com']
+  },
+  {
+    name: 'Bulma',
+    category: 'UI Framework',
+    icon: 'bulma',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/bulma/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['bulma.min.css', 'bulma.io']
+  },
+  {
+    name: 'Foundation',
+    category: 'UI Framework',
+    icon: 'foundation',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/foundation\.min\.css/, /foundation\.js/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['foundation.min.css', 'foundation.zurb.com']
+  },
+  {
+    name: 'Semantic UI',
+    category: 'UI Framework',
+    icon: 'semanticui',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/semantic\.min\.css/, /semantic-ui/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['semantic.min.css', 'semantic-ui.com']
+  },
+  {
+    name: 'Ant Design',
+    category: 'UI Framework',
+    icon: 'antd',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/ant-design/, /ant-btn/, /antd\./],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['antd.min.js', 'ant-btn', 'ant.design']
+  },
+  {
+    name: 'Element Plus',
+    category: 'UI Framework',
+    icon: 'elementplus',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/element-plus/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['element-plus', 'element-plus.org']
+  },
+  {
+    name: 'Vuetify',
+    category: 'UI Framework',
+    icon: 'vuetify',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/vuetify/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['vuetify.min.js', 'vuetifyjs.com']
+  },
+  {
+    name: 'Quasar',
+    category: 'UI Framework',
+    icon: 'quasar',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/quasar/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['quasar.dev', 'quasar']
+  },
+  {
+    name: 'Mantine',
+    category: 'UI Framework',
+    icon: 'mantine',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/mantine/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['mantine.dev', 'mantine']
+  },
+
+  // JavaScript Libraries (charts & widgets)
+  {
+    name: 'Highcharts',
+    category: 'JavaScript Library',
+    icon: 'highcharts',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/highcharts/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['code.highcharts.com/highcharts.js', 'highcharts']
+  },
+  {
+    name: 'ECharts',
+    category: 'JavaScript Library',
+    icon: 'echarts',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/echarts/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['echarts.min.js', 'echarts.apache.org']
+  },
+  {
+    name: 'ApexCharts',
+    category: 'JavaScript Library',
+    icon: 'apexcharts',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/apexcharts/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['apexcharts.js', 'apexcharts.com']
+  },
+  {
+    name: 'PixiJS',
+    category: 'JavaScript Library',
+    icon: 'pixijs',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/pixi\.js/, /pixijs/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['pixi.min.js', 'pixijs.com']
+  },
+  {
+    name: 'Swiper',
+    category: 'JavaScript Library',
+    icon: 'swiper',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/swiper/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['swiper-bundle.min.js', 'swiperjs.com']
+  },
+  {
+    name: 'Slick',
+    category: 'JavaScript Library',
+    icon: 'slick',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/slick/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['slick.min.js', 'kenwheeler.github.io/slick']
+  },
+  {
+    name: 'DataTables',
+    category: 'JavaScript Library',
+    icon: 'datatables',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/datatables/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['jquery.dataTables.min.js', 'datatables.net']
+  },
+  {
+    name: 'Select2',
+    category: 'JavaScript Library',
+    icon: 'select2',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/select2/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['select2.min.js', 'select2.org']
+  },
+  {
+    name: 'TinyMCE',
+    category: 'JavaScript Library',
+    icon: 'tinymce',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/tinymce/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['tinymce.min.js', 'tinymce.com']
+  },
+  {
+    name: 'CKEditor',
+    category: 'JavaScript Library',
+    icon: 'ckeditor',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/ckeditor/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['ckeditor.js', 'ckeditor.com']
+  },
+  {
+    name: 'SweetAlert',
+    category: 'JavaScript Library',
+    icon: 'sweetalert',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/sweetalert/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['sweetalert2.all.min.js', 'sweetalert2.github.io']
+  },
+  {
+    name: 'Toastr',
+    category: 'JavaScript Library',
+    icon: 'toastr',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/toastr/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['toastr.min.js', 'toastr.js.org']
+  },
+
+  // Session Replay & Heatmaps
+  {
+    name: 'Kissmetrics',
+    category: 'Analytics',
+    icon: 'kissmetrics',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/kissmetrics/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['kissmetrics.com', 'km.api']
+  },
+  {
+    name: 'Chartbeat',
+    category: 'Analytics',
+    icon: 'chartbeat',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/chartbeat\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['static.chartbeat.com/js/chartbeat.js', 'chartbeat.com']
+  },
+  {
+    name: 'Parse.ly',
+    category: 'Analytics',
+    icon: 'parsely',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/parsely\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['d.parsely.com', 'parsely.com']
+  },
+  {
+    name: 'StatCounter',
+    category: 'Analytics',
+    icon: 'statcounter',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/statcounter\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['c.statcounter.com/counter.js', 'statcounter.com']
+  },
+  {
+    name: 'Mouseflow',
+    category: 'Analytics',
+    icon: 'mouseflow',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/mouseflow\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['mouseflow.com', 'cdn.mouseflow.com']
+  },
+  {
+    name: 'Crazy Egg',
+    category: 'Analytics',
+    icon: 'crazyegg',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/crazyegg\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['script.crazyegg.com/pages/scripts/12345.js', 'crazyegg.com']
+  },
+  {
+    name: 'Inspectlet',
+    category: 'Analytics',
+    icon: 'inspectlet',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/inspectlet\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['cdn.inspectlet.com/inspectlet.js', 'inspectlet.com']
+  },
+  {
+    name: 'Lucky Orange',
+    category: 'Analytics',
+    icon: 'luckyorange',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/luckyorange\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['luckyorange.com', 'cdn.luckyorange.com']
+  },
+
+  // Enterprise E-Commerce
+  {
+    name: 'Salesforce Commerce Cloud',
+    category: 'E-Commerce',
+    icon: 'salesforce',
+    confidence: 'high',
+    estimated_cost: 0,
+    htmlPatterns: [/demandware/, /salesforce\.com/],
+    headers: { 'server': /demandware/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['demandware.edgesuite.net', 'server: demandware']
+  },
+  {
+    name: 'SAP Commerce (Hybris)',
+    category: 'E-Commerce',
+    icon: 'sap',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/hybris/, /sap-commerce/],
+    headers: { 'server': /hybris/i },
+    source: 'public response headers + vendor docs',
+    evidence: ['hybris', 'sap-commerce']
+  },
+  {
+    name: 'Kibo Commerce',
+    category: 'E-Commerce',
+    icon: 'kibo',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/kibocommerce\.com/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['kibocommerce.com']
+  },
+  {
+    name: 'VTEX',
+    category: 'E-Commerce',
+    icon: 'vtex',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/vtex/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['vtex.com', 'vtexassets']
+  },
+  {
+    name: 'Elastic Path',
+    category: 'E-Commerce',
+    icon: 'elasticpath',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/elasticpath/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['elasticpath.com']
+  },
+  {
+    name: 'commercetools',
+    category: 'E-Commerce',
+    icon: 'commercetools',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/commercetools/],
+    headers: {},
+    source: 'vendor docs',
+    evidence: ['commercetools.com']
   }
 ];
 
