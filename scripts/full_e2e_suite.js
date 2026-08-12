@@ -289,6 +289,19 @@ async function stage7Dashboard(page) {
     return out.includes('"success": true') || out.includes('"success":true');
   }, { timeout: 60000 });
   log('   ✓ Interactive sandbox returned a live 200 OK JSON payload');
+
+  // Auth UI: the dashboard shows a Sign out action for the session user.
+  const signOut = await page.evaluate(() => {
+    return [...document.querySelectorAll('a,button')].some(el => /sign out/i.test(el.textContent || ''));
+  });
+  await assert(signOut, 7, 'Dashboard should expose a Sign out action for the logged-in user');
+
+  // A logged-out visitor is bounced to /?auth=1, which must open the login/signup modal.
+  await page.evaluate(() => { document.cookie = 'sr_session=; Max-Age=0; Path=/'; });
+  await page.goto(`${BASE_URL}/?auth=1`, { waitUntil: 'networkidle2', timeout: 45000 });
+  await page.waitForSelector('#auth-modal', { timeout: 15000 });
+  await assert(await isVisible(page, '#auth-modal'), 7, 'Auth modal should open on /?auth=1');
+  log('   ✓ Auth modal opens for a logged-out visitor (?auth=1)');
 }
 
 // ------------------------------------------------------------------
