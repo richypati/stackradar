@@ -4,6 +4,31 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.3.0] - 2026-08-12 (Product Hardening — Accounts, Honesty & Security)
+
+### Added
+- **Accounts & access control**: user signup/login/session auth (`/api/v1/auth/*`, HttpOnly cookies, scrypt/PBKDF2 hashing), per-account API key ownership with owner-only revoke, audit log (`GET /api/v1/auth/audit`), auth-gated developer dashboard (with Stripe-return exception), and config-driven OIDC SSO.
+- **Per-owner data scoping**: visitor feeds, tracked domains, stack changes, and the admin dashboard endpoints now return only the authenticated key owner's data (sandbox key → demo owner).
+- **Webhook signature verification** on `/api/webhooks/checkout` (Stripe + LemonSqueezy HMAC, fail-closed when any secret is configured) — key minting can no longer be spoofed.
+- **Rate limiting** on key minting and webhooks (Worker D1 sliding window keyed on `CF-Connecting-IP`, Express `express-rate-limit`).
+- **Privacy**: `/privacy.html`, GDPR/CCPA-aligned retention purge endpoint (`DELETE /api/v1/privacy/visitors`, clamped 90-day window), and opt-in consent on the visitor tracker embed.
+- **Intelligence depth**: signature catalog expanded 56 → **311** (with `source`/`evidence` per entry, exact Express parity) and a network-gated accuracy harness (25 known-site fixtures, CI-skipped).
+- **Integrations & export**: CSV export API (`/api/v1/export/analyses`), HubSpot + Salesforce adapters, and an hourly scheduled JSONL warehouse dump (30s timeout).
+- **Cross-runtime contract suite** booting both runtimes; frontend de-duplication with a CI parity gate.
+- **Data provenance**: `data_age_ms`, `scanned_at`, `next_refresh_at` on every analysis.
+
+### Changed
+- **Honest positioning**: "Security Audit" is now labeled "HTTP Header Inspection" (report body, meta/OG/JSON-LD, badges, dashboard); the budget estimate ships with a transparent model, confidence, and disclaimer.
+- Public read endpoints require a valid key (invalid key → 401; no key → sandbox/demo data).
+- Fixes brought to both runtimes: cache expiry (ISO timestamp comparison), `normalizeDomain` port stripping, HMAC length guard, Worker CORS for the visitor embed.
+
+### Fixed
+- **Live production bug**: Worker domain cache never expired (ISO vs `CURRENT_TIMESTAMP` comparison) — now expires correctly at 24h TTL.
+- Anonymous `alerts/track` can no longer write rows into another account's owner bucket.
+- Raw API keys are never logged (webhook key activation log redacted).
+
+---
+
 ## [v6.2.1] - 2026-08-10 (Test Automation & Reliability)
 
 ### Added
