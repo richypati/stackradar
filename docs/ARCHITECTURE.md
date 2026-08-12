@@ -1,130 +1,415 @@
 # StackRadar Architecture
 
-StackRadar is a serverless domain-technology intelligence API and web app running on Cloudflare Workers with a D1 SQLite database. It fingerprints the technology stack, security posture, and estimated monthly spend of any public website, and exposes the results via a REST API, an HTML report generator, and a live dashboard.
+> **One product, two runtimes.** StackRadar is an autonomous B2B micro-intelligence SaaS that fingerprints the technology stack, security posture, and estimated monthly software spend of any public website — then exposes it through a REST API, an HTML report generator, a live dashboard, and SVG trust badges.
 
-- **Runtime**: Cloudflare Workers (ES module worker), compatibility date `2026-08-01`
-- **Data**: Cloudflare D1 (SQLite), binding `DB`, database `stackradar-db`
-- **Static assets**: Workers Static Assets (binding `ASSETS`, `./public` directory)
-- **Cron triggers**: `*/30 * * * *` (cache maintenance) and `0 * * * *` (production cron)
-- **Payments**: Stripe Checkout (subscription mode) + LemonSqueezy webhooks
-- **Live URL**: `https://stackradar.stackradarapp.workers.dev`
+This document explains **the entire system**: how it's put together, why there are two implementations, how a single domain analysis actually works end to end, how data is stored, how it's secured, monetized, tested, and shipped.
 
-## System Overview
+---
 
-The Worker entry point (`workers/src/index.ts`) routes either to the API/SSR handler (`handleApi` in `workers/src/routes.ts`) or to the static assets fetcher. The API handler coordinates the lib modules, which read/write D1, probe target sites, and call external services (Stripe, user webhooks). Scheduled jobs reuse the same modules.
+## Table of Contents
 
-```mermaid
-graph TD
-    Client[Client: browser / curl / app] -->|HTTPS| Edge[Cloudflare Edge]
+1. [System Overview](#1-system-overview)
+2. [The Two Implementations](#2-the-two-implementations)
+3. [Repository Layout](#3-repository-layout)
+4. [The Core Analysis Pipeline](#4-the-core-analysis-pipeline)
+5. [Production: Cloudflare Worker](#5-production-cloudflare-worker)
+6. [The Express Implementation](#6-the-express-implementation)
+7. [Data Model](#7-data-model)
+8. [API Reference](#8-api-reference)
+9. [Security Model](#9-security-model)
+10. [Payments & Monetization](#10-payments--monetization)
+11. [Testing & CI](#11-testing--ci)
+12. [Deployment & Release](#12-deployment--release)
+13. [Known Drift Between Implementations](#13-known-drift-between-implementations)
+14. [Glossary](#14-glossary)
 
-    subgraph Worker[Cloudflare Worker: stackradar]
-        Idx[index.ts fetch handler]
-        Rt[routes.ts handleApi]
-        Lib[lib modules: db / prober / seo / signatures / payments / alerts]
-        Idx -->|/api, /report, SEO routes| Rt
-        Idx -->|everything else| Assets[Static Assets ./public]
-        Rt --> Lib
-    end
+---
 
-    Edge --> Idx
-    Idx --> D1[(D1: stackradar-db<br/>7 tables)]
-    Rt --> D1
-    Lib --> D1
-    Lib -->|fetch https://domain| Target[Target sites]
-    Rt -->|Stripe Checkout API| Stripe[Stripe]
-    Rt -->|webhook POST| UserWebhooks[User webhooks]
-    Assets --> Client
+## 1. System Overview
 
-    subgraph Cron[Cron Triggers]
-        C30[*/30 * * * * cache maintenance]
-        C0[0 * * * * prod cron]
-    end
-    Cron --> Lib
+At a glance:
+
+- **Product name:** StackRadar
+- **What it does:** given a public domain, it detects 50+ web technologies (frameworks, CDNs, CMS, analytics, payments), computes a **security grade (A+–C)**, and estimates the site's **monthly technology budget** (`$X / mo`).
+- **Primary interface:** a JSON REST API (`/api/v1/*`) protected by per-tier API keys with monthly quotas.
+- **Secondary interfaces:** SEO/SSR HTML report pages (`/report/:domain`), `sitemap.xml`, `robots.txt`, `feed.xml`, and dynamic SVG badges (`/api/v1/badge/:domain.svg`).
+- **Frontend:** vanilla HTML/CSS/JS SPA-style pages served statically (home scanner, batch exporter, radar feed, alerts dashboard, docs, dev portal).
+- **Production host:** Cloudflare Workers + D1 (SQLite) — `https://stackradar.stackradarapp.workers.dev`
+- **Alternative host:** a Node/Express build that can run on Render, Docker, or anywhere Node runs.
+
+```
+                        ┌──────────────────────────────────────────┐
+                        │                INTERNET                 │
+                        └───────┬──────────────────────┬──────────┘
+                                │                      │
+                 browser / curl / app                  │ target sites
+                                │                      │ (any public domain)
+                                ▼                      ▼
+                   ┌───────────────────────┐   ┌───────────────────┐
+                   │   PRODUCTION (CF)     │   │                   │
+                   │  Cloudflare Worker    │──▶│  https://domain   │
+                   │  + D1 SQLite + Assets │   │  (headers + HTML) │
+                   └───────────────────────┘   └───────────────────┘
+                                ▲
+                                │ scheduled crons
+                                │ (cache maintenance, alert scans)
+                                ▼
+                   ┌───────────────────────┐
+                   │   ALTERNATE (Node)    │
+                   │  Express + better-    │  same business logic,
+                   │  sqlite3 (Render)     │  same API surface
+                   └───────────────────────┘
 ```
 
-## Request Flow
+---
 
-A browser or API client hits the Worker. Non-API paths are served from static assets. API paths flow through `handleApi`, which performs route dispatch, and for `analyze`/`batch` runs API-key auth middleware (with sandbox fallback) before delegating to the prober. Responses are JSON for the API, HTML for reports, and XML/SVG for SEO artifacts.
+## 2. The Two Implementations
+
+StackRadar is deliberately built **twice**, sharing the same domain concepts, API surface, and database schema. Understanding why is the key to reading this repo.
+
+| | **Cloudflare Worker** (production) | **Express / Node** (parallel build) |
+|---|---|---|
+| **Location** | `workers/` | repo root |
+| **Language** | TypeScript | JavaScript (CommonJS) |
+| **Runtime** | Cloudflare Workers (ESM, `compatibility_date 2026-08-01`) | Node.js (Express 4) |
+| **Storage** | Cloudflare **D1** (SQLite), binding `DB` | `better-sqlite3` file DB, WAL mode |
+| **Static assets** | Workers Static Assets (binding `ASSETS`, `./public`) | `express.static('public')` |
+| **Cron** | 2 Cloudflare cron triggers (`*/30`, hourly) | Render background worker + `setInterval` loops |
+| **Deploy target** | `wrangler deploy` → `*.workers.dev` | `render.yaml` / Dockerfile |
+| **Data model** | **7** tables (incl. `stack_changes`, `webhook_logs`) | **5** tables |
+| **Signature catalog** | **56** tech matchers | **36** tech matchers |
+| **Alerts engine** | ✅ full (snapshot diffing, change history) | partial (track/list only) |
+| **Admin dashboards** | ✅ `system/usage|requests|latency|webhooks` | `system/stats` only |
+| **Best used for** | zero-ops global edge hosting | local development, tests, self-hosting |
+
+> **Mental model:** the Worker is the **canonical, feature-complete** product. The Express app is a **parallel port** of the same product — it is what `npm test` runs against locally (see [§11](#11-testing--ci)) and can be self-hosted on Render/Docker. Features added in v6.x (stack-change alerts, webhook logging, live dashboards) landed on the Worker first.
+
+---
+
+## 3. Repository Layout
+
+```
+stackradar/
+├── server.js                  Express entrypoint (middleware + all routes)
+├── package.json               Express build manifest (scripts: dev/test/start/monitor)
+├── Dockerfile                 Container spec for the Express build
+├── render.yaml                Render blueprint (web service + background worker)
+├── CHANGELOG.md               Release history (tags v3.0.0 → v6.2.1)
+├── docs/
+│   └── ARCHITECTURE.md        ← this document
+├── lib/                       Express business logic (CommonJS)
+│   ├── db.js                  better-sqlite3 schema + all queries (5 tables)
+│   ├── prober.js              domain analysis pipeline
+│   ├── signatures.js          tech fingerprint catalog (36 matchers)
+│   ├── seo.js                 report HTML, sitemap, robots, RSS, badge SVG
+│   ├── payments.js            Stripe checkout + LemonSqueezy HMAC + email
+│   └── monitor.js             maintenance cycle (cache purge + warm)
+├── public/                    static frontend (vanilla HTML/CSS/JS)
+│   ├── index.html             landing page + hero scanner
+│   ├── dashboard.html         dev portal + interactive sandbox
+│   ├── batch.html             mass CSV exporter
+│   ├── radar.html             reverse-IP visitor feed
+│   ├── alerts.html            competitor tracking
+│   ├── docs.html              API docs with SDK code tabs
+│   ├── app.js                 shared client logic (~400 lines)
+│   ├── radar.js               1-line visitor tracker snippet
+│   └── style.css
+├── scripts/                   Express operational scripts
+│   ├── full_e2e_suite.js      Puppeteer 10-stage E2E (also used in CI)
+│   ├── batch_scan_top1000.js  pre-index 50+ seed domains into cache
+│   ├── maintenance_worker.js  Render background worker loops (30m + 60m)
+│   └── prod_cron.js           60-min production cron loop
+├── test/                      Express test suites (see §11)
+│   ├── app.test.js            unit tests (SSRF, normalize, signatures, XSS, DB path)
+│   ├── lib.test.js            library unit suite (32 tests)
+│   ├── stripe.test.js         mocked Stripe checkout suite (6 tests)
+│   └── api.test.js            full API integration suite (41 tests)
+└── workers/                   ★ PRODUCTION implementation (TypeScript)
+    ├── wrangler.toml          Worker config (name, D1 binding, crons, assets)
+    ├── schema.sql             D1 schema (7 tables)
+    ├── migrations/            0000_init.sql, 0001_phase3_growth.sql
+    ├── src/
+    │   ├── index.ts           fetch() + scheduled() entrypoints
+    │   ├── routes.ts          handleApi: route table + auth middleware
+    │   └── lib/
+    │       ├── db.ts          D1 access layer
+    │       ├── prober.ts      analysis pipeline
+    │       ├── signatures.ts  56 tech matchers
+    │       ├── seo.ts         SSR renderers
+    │       ├── payments.ts    Stripe + LemonSqueezy
+    │       ├── alerts.ts      stack-change detection (diff + log)
+    │       └── maintenance.ts cron jobs
+    └── test/                  vitest + miniflare tests (25 tests)
+```
+
+---
+
+## 4. The Core Analysis Pipeline
+
+**This is the heart of the product.** Every feature (single scan, batch, badge, report, alerts, visitor ID) ultimately runs this pipeline for a domain.
+
+```
+   input domain (string)
+        │
+        ▼
+┌────────────────────┐   rejects: IPs, localhost, metadata
+│ 1. normalizeDomain │   endpoints, private TLDs, ports/paths
+└────────┬───────────┘
+         │ (null → 500 "Invalid domain input")
+         ▼
+┌────────────────────┐   SSRF defense: blocks 127.0.0.1,
+│ 2. isSafeDomain    │   169.254.169.254, .local, .internal,
+└────────┬───────────┘   raw IPs, IPv6, subdomain matches
+         ▼
+┌────────────────────┐   cache hit → return instantly (24h TTL)
+│ 3. cache lookup    │
+└────────┬───────────┘
+         │ miss
+         ▼
+┌────────────────────┐   HTTPS first (4.5s timeout) → HTTP fallback (3.5s),
+│ 4. fetch target    │   cap body at 150 KB, StackRadarBot UA
+└────────┬───────────┘
+         │ headers + HTML
+         ▼
+┌────────────────────┐   56 matchers (Worker) / 36 (Express): headers OR
+│ 5. matchSignatures │   HTML regex per tech, each with $/mo estimate
+└────────┬───────────┘
+         │ detected tech list
+         ▼
+┌────────────────────┐   50 baseline + HSTS(+15) CSP(+15) XFO(+10)
+│ 6. evaluateSecurity│   XCTO(+10), SSL cert check → grade A+/A/B/C
+└────────┬───────────┘
+         │
+         ▼
+┌────────────────────┐   Σ estimated_cost →
+│ 7. budget tier     │   ≥$3000 Enterprise / ≥$800 Growth / else Bootstrap
+└────────┬───────────┘
+         │
+         ▼
+┌────────────────────┐   persist JSON blob (24h TTL), return result
+│ 8. cache result    │   (or return the existing cached copy)
+└────────────────────┘
+```
 
 ```mermaid
 sequenceDiagram
-    participant C as Client (browser / app)
-    participant W as Worker fetch (index.ts)
-    participant R as routes.ts handleApi
-    participant A as Auth middleware (authenticateApiKey)
-    participant P as prober / seo / payments libs
-    participant D as D1 database
-    participant T as Target site (HTTPS)
+    participant A as Route handler
+    participant P as prober (analyzeDomain)
+    participant D as D1 / SQLite
+    participant T as Target site
 
-    C->>W: GET/POST request
-    alt static asset path
-        W->>W: env.ASSETS.fetch(request)
-        W-->>C: static asset
-    else /api/v1/analyze or /api/v1/batch/analyze
-        W->>R: handleApi(request)
-        R->>A: authenticateApiKey(request)
-        A->>D: getApiKey / getOrCreateSandboxKey
-        D-->>A: key record (tier, quota)
-        alt invalid key
-            A-->>R: 401 Unauthorized
-            R-->>C: 401 JSON
-        else quota exceeded
-            A-->>R: 429 Quota Exceeded
-            R-->>C: 429 JSON
-        else valid key
-            A-->>R: ok + rate-limit headers
-            R->>P: analyzeDomain(env, domain)
-            P->>D: getCachedDomain(domain)
-            alt cache hit
-                D-->>P: cached analysis
-            else cache miss
-                P->>T: fetch https://domain (4.5s timeout)
-                T-->>P: headers + HTML
-                P->>P: matchSignatures / evaluateSecurity
-                P->>D: cacheDomain(domain, result, 86400)
-            end
-            P-->>R: analysis result
-            R->>D: incrementKeyUsage + logRequest
-            R-->>C: 200 JSON (X-RateLimit-* headers)
-        end
-    else /api/v1/checkout/session
-        R->>P: createStripeCheckoutSession(env, email, tier)
-        P->>P: POST api.stripe.com/v1/checkout/sessions
-        P-->>R: session.url
-        R-->>C: 200 JSON { stripe_url }
-    else /report/:domain
-        R->>P: analyzeDomain + generateReportHTML
-        R-->>C: text/html report
-    else other API route
-        R->>D: db read/write
-        R-->>C: 200/404 JSON
+    A->>P: analyzeDomain(env, "vercel.com")
+    P->>P: normalizeDomain + isSafeDomain
+    P->>D: getCachedDomain("vercel.com")
+    alt cache hit (< 24h old)
+        D-->>P: cached analysis
+    else cache miss
+        P->>T: GET https://vercel.com (4.5s timeout)
+        T-->>P: headers + HTML (≤150 KB)
+        P->>P: matchSignatures(headers, html)
+        P->>P: evaluateSecurity(headers, cert)
+        P->>P: budget = Σ tech estimated_cost
+        P->>D: cacheDomain("vercel.com", result, ttl=86400)
     end
+    P-->>A: AnalysisResult
 ```
 
-## Data Model
+**The `AnalysisResult` shape** (identical across both implementations):
 
-Seven D1 tables store API keys, cached analyses, request/visitor logs, tracked competitor domains, detected stack changes, and webhook delivery logs. There are no foreign-key constraints (SQLite/D1); relationships are by logical key (`api_key`, `user_email`, `domain`).
+```json
+{
+  "domain": "vercel.com",
+  "status": "online",                // online | active | unreachable
+  "http_status": 200,
+  "response_time_ms": 169,
+  "tech_stack": [                    // each: { name, category, icon, confidence, estimated_cost }
+    { "name": "Next.js", "category": "Web Framework", "estimated_cost": 200 }
+  ],
+  "tech_count": 1,
+  "estimated_monthly_spend": "$200 / mo",
+  "budget_tier": "Bootstrap (<$800/mo)",
+  "total_cost_usd": 200,
+  "security_audit": {
+    "score": 92,
+    "grade": "A+",                   // A+ ≥85 · A ≥70 · B ≥55 · else C
+    "checks": [ { "name": "HSTS Header", "status": "pass", "detail": "..." } ]
+  },
+  "server_header": "Vercel",
+  "analyzed_at": "2026-08-10T00:00:00.000Z",
+  "cached": false
+}
+```
+
+**Budget tier thresholds:**
+
+| Estimated spend | Tier |
+|---|---|
+| `≥ $3,000 / mo` | Enterprise |
+| `$800 – $3,000 / mo` | Growth |
+| `< $800 / mo` | Bootstrap |
+
+---
+
+## 5. Production: Cloudflare Worker
+
+### 5.1 Request routing
+
+The Worker has exactly one entrypoint (`index.ts`). Its `fetch` handler splits the world in two:
+
+```mermaid
+graph TD
+    REQ[HTTP request] --> FETCH[index.ts fetch handler]
+    FETCH --> ROUTE{pathname?}
+    ROUTE -->|/api/*, /report/*, sitemap, robots, feed, favicon| API[handleApi in routes.ts]
+    ROUTE -->|anything else| ASSETS[env.ASSETS.fetch → ./public static]
+    API --> AUTH[authenticateApiKey]
+    API --> LIBS[lib: db / prober / seo / payments / alerts]
+    LIBS --> D1[(D1 stackradar-db)]
+    LIBS -->|fetch domain| TARGET[target site]
+```
+
+- **API/SEO paths** → `handleApi(request, env, ctx)` — a single large route table (see [§8](#8-api-reference)).
+- **Everything else** → handed to the static-assets fetcher (the frontend).
+
+### 5.2 Authentication & quota middleware
+
+`authenticateApiKey` runs for `/analyze` and `/batch/analyze`. Key lookup order:
+
+1. `x-api-key` header
+2. `?key=` query param
+3. `Authorization: Bearer <key>`
+4. **none of the above → demo sandbox key** (`sr_live_demo_sandbox_*`, tier `pro`)
+
+Outcomes:
+
+| Condition | Result |
+|---|---|
+| No key provided | sandbox fallback (auto-seeded on first use) |
+| Key unknown | **401** `Unauthorized` |
+| `current_usage >= monthly_quota` | **429** `Quota Exceeded` (with `usage`, `quota`, `reset_at`) |
+| Valid key | OK + `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` headers |
+
+Usage is incremented **after** a successful analysis; monthly quota resets when `reset_at` passes (auto-detected on key read).
+
+### 5.3 Module map
+
+| Module | Responsibility |
+|---|---|
+| `index.ts` | Entrypoint: `fetch` dispatch (API/SEO → `handleApi`, else static assets) and `scheduled` cron dispatch |
+| `routes.ts` | Every API/SEO endpoint + auth middleware + JSON/HTML/XML/SVG responses |
+| `lib/db.ts` | All D1 access: keys, cache, request/visitor/webhook logs, tracked domains, stack changes, stats & admin queries |
+| `lib/prober.ts` | The analysis pipeline (§4) |
+| `lib/signatures.ts` | 56 tech fingerprint matchers with category, confidence, `estimated_cost` |
+| `lib/seo.ts` | Report HTML, sitemap.xml, robots.txt, feed.xml, badge SVG, `POPULAR_DOMAINS` |
+| `lib/payments.ts` | Stripe Checkout session creation, LemonSqueezy HMAC verify, tier config, activation email |
+| `lib/alerts.ts` | Competitor change detection: `diffStacks` + `checkTrackedDomainForChanges` (snapshot → diff → log) |
+| `lib/maintenance.ts` | Cron jobs: cache purge, cache warming, seed pre-index, alert scan, webhook dispatch |
+
+### 5.4 Cron schedule
+
+Registered in `wrangler.toml`, dispatched in the `scheduled` handler:
+
+```mermaid
+graph LR
+    C30["*/30 * * * * every 30 min"] --> M1[runCacheMaintenance]
+    M1 --> P1[cleanExpiredCache]
+    M1 --> W1[warm top 5 POPULAR_DOMAINS]
+
+    C0["0 * * * * hourly"] --> M2[runProdCron]
+    M2 --> M1
+    M2 --> S1[pre-index first 10 SEED_DOMAINS]
+    M2 --> S2[for each tracked_domain]
+    S2 --> CHK[checkTrackedDomainForChanges]
+    CHK -->|added/removed detected| LOG[log stack_changes row]
+    CHK -->|changed AND has webhook_url| WH[POST stackradar.stack_changed webhook]
+    LOG --> D1[(D1)]
+    WH --> D1
+```
+
+---
+
+## 6. The Express Implementation
+
+The Express build is a faithful port of the same product for Node environments (Render, Docker, local dev).
+
+### 6.1 `server.js` middleware stack
+
+```
+helmet (CSP disabled for inline scripts)
+   → cors (open)
+   → express.json()
+   → express.static(public/)
+   → express-rate-limit (60 req/min) on /api/v1/analyze + /api/v1/keys/generate
+   → routes (same surface as the Worker)
+```
+
+Key differences from the Worker:
+
+- **Rate limiting** is enforced with `express-rate-limit` (60 req/min per IP) — the Worker relies on D1 + quotas instead.
+- **DB path resolution** via `resolveDbPath`: explicit `DB_PATH` > Vercel `/tmp` > Render `/var/data` > local `./stackradar.db`.
+- **WAL journal mode** is enabled for the local file DB (skipped on Vercel's ephemeral FS).
+
+### 6.2 Express lib modules
+
+| Module | Notes |
+|---|---|
+| `lib/db.js` | `better-sqlite3` schema + queries (**5 tables**) |
+| `lib/prober.js` | analysis pipeline (same algorithm; also emits legacy `contact_emails`) |
+| `lib/signatures.js` | 36 matchers |
+| `lib/seo.js` | same renderers as Worker |
+| `lib/payments.js` | same Stripe/LemonSqueezy logic |
+| `lib/monitor.js` | `runMaintenanceCycle`: purge expired cache + warm top-5 `POPULAR_DOMAINS` |
+
+### 6.3 Operational scripts
+
+| Script | Purpose |
+|---|---|
+| `scripts/batch_scan_top1000.js` | Pre-index 50+ seed domains into the cache (SEO warm-start) |
+| `scripts/maintenance_worker.js` | Render background worker: 30-min maintenance + 60-min prod-cron loops on the shared disk |
+| `scripts/prod_cron.js` | The 60-min loop (maintenance + seed pre-index) |
+| `scripts/full_e2e_suite.js` | Puppeteer 10-stage UI E2E (see §11) |
+
+### 6.4 Render topology (`render.yaml`)
+
+```
+render.yaml
+├── service: stackradar-api        → npm start → server.js  (web, health /api/v1/system/stats)
+│   env: PORT=10000, DB_PATH=/var/data/stackradar.db
+│   disk: stackradar-db (1GB) mounted at /var/data
+│   secret env: STRIPE_* keys
+└── service: stackradar-maintenance → node scripts/maintenance_worker.js (worker)
+    disk: stackradar-db (same persistent disk → same SQLite file)
+```
+
+---
+
+## 7. Data Model
+
+Both implementations share the same core schema. **The Worker adds two tables** (`stack_changes`, `webhook_logs`) for the alerting + webhook-tracking features. SQLite/D1 have no enforced foreign keys — relationships are logical, by `key` / `user_email` / `domain`.
 
 ```mermaid
 erDiagram
+    api_keys ||--o{ request_logs : "api_key = key"
+    domain_cache ||--o{ request_logs : "domain"
+    tracked_domains ||--o{ stack_changes : "user_email + domain"
+    tracked_domains ||--o{ webhook_logs : "webhook_url"
+
     api_keys {
         INTEGER id PK
         TEXT user_email
-        TEXT key UK
-        TEXT tier
+        TEXT key UK "sr_live_..."
+        TEXT tier "free|starter|pro|scale"
         INTEGER monthly_quota
         INTEGER current_usage
         DATETIME reset_at
         DATETIME created_at
     }
-
     domain_cache {
         TEXT domain PK
-        TEXT data
+        TEXT data "JSON AnalysisResult"
         DATETIME updated_at
-        DATETIME expires_at
+        DATETIME expires_at "24h TTL"
     }
-
     request_logs {
         INTEGER id PK
         TEXT domain
@@ -133,7 +418,6 @@ erDiagram
         INTEGER status_code
         DATETIME created_at
     }
-
     visitor_logs {
         INTEGER id PK
         TEXT visitor_ip
@@ -142,26 +426,23 @@ erDiagram
         TEXT estimated_spend
         DATETIME created_at
     }
-
     tracked_domains {
         INTEGER id PK
         TEXT user_email
         TEXT domain
         INTEGER last_tech_count
-        TEXT stack_snapshot
+        TEXT stack_snapshot "JSON tech names"
         TEXT webhook_url
         DATETIME created_at
     }
-
     stack_changes {
         INTEGER id PK
         TEXT user_email
         TEXT domain
-        TEXT added
-        TEXT removed
+        TEXT added "JSON array"
+        TEXT removed "JSON array"
         DATETIME created_at
     }
-
     webhook_logs {
         INTEGER id PK
         TEXT domain
@@ -169,105 +450,203 @@ erDiagram
         INTEGER status
         DATETIME created_at
     }
-
-    api_keys ||..o{ request_logs : "api_key = key"
-    domain_cache ||..o{ request_logs : "domain"
-    tracked_domains ||..o{ stack_changes : "user_email + domain"
-    tracked_domains ||..o{ webhook_logs : "webhook_url"
 ```
 
-Table responsibilities:
+| Table | Purpose | Available in |
+|---|---|---|
+| `api_keys` | Key lifecycle, tier, monthly quota & usage | both |
+| `domain_cache` | 24h analysis cache (JSON per domain) | both |
+| `request_logs` | Per-request latency & status audit trail | both |
+| `visitor_logs` | Visitor-identification feed for `/radar.html` | both |
+| `tracked_domains` | Competitor alert subscriptions (+ `stack_snapshot`, `webhook_url` in Worker) | both (Worker richer) |
+| `stack_changes` | Detected tech added/removed events | Worker only |
+| `webhook_logs` | Webhook delivery outcomes | Worker only |
 
-| Table | Purpose | Key columns |
-| --- | --- | --- |
-| `api_keys` | API key lifecycle, tier, monthly quota & usage | `key` (unique), `tier`, `monthly_quota`, `current_usage`, `reset_at` |
-| `domain_cache` | 24h analysis cache (JSON blob per domain) | `domain` (PK), `data`, `expires_at` |
-| `request_logs` | Per-request latency & status audit trail | `domain`, `api_key`, `response_time_ms`, `status_code` |
-| `visitor_logs` | Dashboard visitor identification feed | `visitor_ip`, `domain`, `page_path`, `estimated_spend` |
-| `tracked_domains` | Competitor alert subscriptions with stack snapshot | `user_email`, `domain`, `stack_snapshot`, `webhook_url` |
-| `stack_changes` | Detected tech added/removed events | `user_email`, `domain`, `added`, `removed` |
-| `webhook_logs` | Delivery outcome of webhook dispatches | `domain`, `webhook_url`, `status` |
+**Quota map** (`TIER_QUOTAS`):
 
-## Cron Schedule
+| Tier | Monthly quota |
+|---|---|
+| `free` | 250 |
+| `starter` | 10,000 |
+| `pro` | 100,000 |
+| `scale` | 500,000 |
 
-Two cron triggers are registered in `wrangler.toml` and dispatched in the `scheduled` handler of `index.ts`.
+---
+
+## 8. API Reference
+
+`handleApi` (Worker) / `server.js` (Express). Auth column = `authenticateApiKey` enforcement.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/` and `*.html` | none | Static frontend (served via assets) |
+| GET | `/report/:domain` | none | Public SEO HTML report page (pre-rendered) |
+| GET | `/sitemap.xml` · `/robots.txt` · `/feed.xml` | none | Programmatic SEO artifacts |
+| GET | `/favicon.ico` | none | 302 → `/favicon.svg` |
+| POST | `/api/v1/analyze` | **yes** | Analyze one domain (payload `{ domain, force? }`) |
+| POST | `/api/v1/batch/analyze` | **yes** | Analyze up to 50 domains, per-domain error isolation |
+| POST | `/api/v1/keys/generate` | none | Provision a key (`{ email, tier? }`) |
+| GET | `/api/v1/keys/verify` | key | Verify a key and return its record |
+| GET | `/api/v1/badge/:domain.svg` | none | Shield-style SVG trust badge (1h cache) |
+| POST | `/api/v1/visitor/identify` | none | Identify visitor domain + estimated spend |
+| GET | `/api/v1/visitor/feed` | none | Recent visitor identifications (max 30) |
+| POST | `/api/v1/alerts/track` | none | Track a competitor domain (+ optional `webhook_url`) |
+| GET | `/api/v1/alerts/list` | email | Tracked domains for a user |
+| GET | `/api/v1/alerts/changes` | email | Stack-change history *(Worker only)* |
+| POST | `/api/v1/webhooks/trigger` | none | Fire-and-forget `stackradar.domain_analyzed` webhook |
+| POST | `/api/v1/checkout/session` | none | Stripe checkout; `tier: free` short-circuits key creation |
+| POST | `/api/webhooks/checkout` | none | Payment webhook (Stripe or LemonSqueezy) → provision key + activation notice |
+| GET | `/api/v1/system/stats` | none | Cache/key/request/latency stats |
+| GET | `/api/v1/system/usage` · `/requests` · `/latency` · `/webhooks` | none | Admin dashboard data *(Worker only)* |
+
+---
+
+## 9. Security Model
+
+| Layer | Mechanism |
+|---|---|
+| **SSRF defense** | `isSafeDomain` blocks raw IPv4/IPv6, `localhost`, private & link-local ranges, `169.254.169.254` / `metadata.google.internal` / `instance-data`, `.local`/`.internal`/`.test`/`.lan`/`.invalid` TLDs, and any malformed domain. Applied before *any* outbound fetch. |
+| **API key auth** | Header / query / Bearer; sandbox fallback; 401 on invalid keys. |
+| **Quota enforcement** | `current_usage >= monthly_quota` → 429 with reset metadata. |
+| **Rate limiting** | Express: 60 req/min per IP on analyze + key generation. Worker: per-key quotas. |
+| **Output escaping** | `escapeHTML` on every user-derived value injected into report HTML (XSS defense). |
+| **Header hardening** | `helmet` (Express); CSP disabled to allow inline scripts. |
+| **Key masking** | v6.x added masking of raw API keys in public/system responses. |
+| **Payments** | `verifyLemonSqueezySignature` (HMAC-SHA256 via `timingSafeEqual`, with length guard). |
+| **Bots** | Outbound probes send a clear `StackRadarBot/1.0 (+https://stackradar.io)` UA. |
+
+---
+
+## 10. Payments & Monetization
+
+Two acquisition paths, both landing in the same place: **an API key is created in `api_keys`** and an activation notice is printed/logged.
 
 ```mermaid
 graph LR
-    C30["*/30 * * * *<br/>every 30 min"] --> M1[runCacheMaintenance]
-    M1 -->|cleanExpiredCache| D1[DELETE expired domain_cache rows]
-    M1 -->|analyzeDomain x5| W1[Warm top POPULAR_DOMAINS]
-
-    C0["0 * * * *<br/>hourly"] --> M2[runProdCron]
-    M2 --> M1
-    M2 -->|analyzeDomain x10| W2[Pre-index SEED_DOMAINS]
-    M2 -->|for each tracked_domain| CHK[checkTrackedDomainForChanges]
-    CHK -->|snapshot diff| SC[logStackChange if added/removed]
-    CHK -->|changed + webhook_url| WH[POST stackradar.stack_changed webhook]
-    SC --> D1
-    WH --> D1
+    A[User picks plan] --> B{/api/v1/checkout/session}
+    B -->|tier = free| C[createApiKey free quota 250]
+    B -->|paid tier| D[Stripe Checkout subscription]
+    D --> E[Stripe webhook → /api/webhooks/checkout]
+    E --> F[createApiKey starter/pro/scale]
+    C --> G[API key returned to user]
+    F --> G
 ```
 
-| Cron expression | Handler | Work |
-| --- | --- | --- |
-| `*/30 * * * *` | `runCacheMaintenance` | Purge expired cache rows; warm top 5 `POPULAR_DOMAINS` |
-| `0 * * * *` | `runProdCron` | Cache maintenance + pre-index 10 `SEED_DOMAINS` + scan all `tracked_domains` for stack changes; dispatch `stackradar.stack_changed` webhooks |
+- **Free tier** (`/checkout/session` with `tier: "free"`): key created instantly, no payment.
+- **Paid tiers** (`starter` $29, `pro` $99, `scale` $249 /mo): creates a Stripe Checkout **subscription** session; the redirect goes to `{origin}/dashboard.html?session_id=...`.
+- **Webhook ingestion** (`/api/webhooks/checkout`): parses **both** Stripe (`customer_email` + `plan_tier`) and LemonSqueezy (`data.attributes.user_email` + `first_order_item.variant_name`) payloads, then provisions the key at the matching tier.
 
-## Deployment
+---
 
-CI runs unit + Workers tests and (on manual dispatch) a production E2E smoke suite. Deployment applies D1 migrations and publishes the Worker, after which the live `workers.dev` URL serves the new build.
+## 11. Testing & CI
+
+### 11.1 Test pyramid
+
+```
+             ▲
+        /  E2E   \         scripts/full_e2e_suite.js
+       /  UI flows \       10 Puppeteer stages (scan, batch, radar, alerts,
+      /  in browser \      docs, dashboard, checkout, badge, report)
+     ────────────────
+     / API integration \   test/api.test.js   41 tests
+    /  every endpoint,    \  boot real server, isolated temp DB,
+   /  401/429/rate-limit   \ auth paths, webhook payloads
+  ──────────────────────────
+ /   Stripe (mocked)   \    test/stripe.test.js   6 tests
+/    https.request stub \  per-tier pricing, auth, metadata, errors
+───────────────────────────
+/     lib units        \    test/lib.test.js   32 tests
+/  db, seo, payments,  \  cache TTL, HMAC, generators, SSRF guards
+/  signatures, prober   \
+───────────────────────────
+/      core units       \    test/app.test.js   5 tests
+/   SSRF, normalize,    \
+/   signatures, XSS, DB  \
+───────────────────────────
+      workers/ vitest + miniflare   (25 tests, TS port)
+```
+
+**Express suite** (`npm test`, exit 0 = green, **94 tests**):
+
+| Suite | File | Count | What it covers |
+|---|---|---|---|
+| Core units | `test/app.test.js` | 5 | SSRF safety, domain normalization, signature matching, XSS escaping, DB path resolution |
+| Library units | `test/lib.test.js` | 32 | key lifecycle/quota/cache/visitors/alerts, all SEO generators, payments (email/HMAC), full signature matcher, prober guards |
+| Stripe | `test/stripe.test.js` | 6 | mocked `createStripeCheckoutSession`: per-tier amounts, subscription mode, auth, metadata, error paths |
+| API integration | `test/api.test.js` | 41 | boots the real server: every route, 401/429, rate-limit, batch cap, webhooks, badge fallback, SEO endpoints |
+| UI E2E | `scripts/full_e2e_suite.js` | 10 stages | headless-Chrome walkthrough of every primary user flow |
+
+**Workers suite** (`workers/ npm test`): vitest + `@cloudflare/vitest-pool-workers` (miniflare), 8 files / **25 tests**.
+
+### 11.2 CI pipeline (`.github/workflows/ci.yml`)
 
 ```mermaid
-flowchart TD
-    Tag[git tag / push to master|main] --> CI[GitHub Actions CI]
-
-    subgraph CI[CI jobs]
-        T1[test-and-validate: npm test (Node 18/20)]
-        T2[workers-test: workers npm test (vitest + miniflare)]
-        T3[production-smoke: E2E vs live URL<br/>workflow_dispatch only]
-    end
-    T1 & T2 & T3 --> Migrate[wrangler d1 migrations apply<br/>DB=stackradar-db]
-    Migrate --> Deploy[wrangler deploy]
-    Deploy --> Live[https://stackradar.stackradarapp.workers.dev]
-    Live --> Smoke[Manual E2E smoke suite]
+flowchart LR
+    PUSH[push / PR to master] --> T1[test-and-validate<br/>npm test · Node 18 & 20]
+    PUSH --> T2[workers-test<br/>workers npm test · Node 20]
+    PUSH -. manual workflow_dispatch .-> T3[production-smoke<br/>E2E vs live workers.dev URL]
 ```
 
-## Module Map
+The full suite runs on every push/PR to `master` — which is why the `1c1f5b2` test work and the `v6.2.1` release ship together with confidence.
 
-| Module | Responsibility |
-| --- | --- |
-| `workers/src/index.ts` | Worker entry: `fetch` dispatch (API/SEO paths → `handleApi`, else static assets) and `scheduled` cron dispatch |
-| `workers/src/routes.ts` | Route table: all API, report, and SEO endpoints; API-key auth middleware (`authenticateApiKey`), quota/rate-limit enforcement, JSON/HTML/XML/SVG responses |
-| `workers/src/lib/db.ts` | All D1 access: keys, cache, request/visitor/webhook logging, tracked domains, stack changes, stats & admin queries |
-| `workers/src/lib/prober.ts` | Domain analysis: normalize/safety-check domain, fetch target site (HTTPS→HTTP fallback, 4.5s timeout), security audit scoring, estimated spend + budget tier, cache read/write |
-| `workers/src/lib/signatures.ts` | Tech fingerprint catalog: 585 lines of regex/header pattern matchers with category, confidence, and estimated monthly cost |
-| `workers/src/lib/seo.ts` | SEO/SSR rendering: report HTML, sitemap.xml, robots.txt, feed.xml, badge SVG, `POPULAR_DOMAINS` seed list |
-| `workers/src/lib/payments.ts` | Stripe Checkout session creation, LemonSqueezy HMAC signature verification, plan/tier config, key-activation email |
-| `workers/src/lib/alerts.ts` | Competitor change detection: stack snapshot diffing, `logStackChange` on added/removed tech |
-| `workers/src/lib/maintenance.ts` | Cron jobs: `runCacheMaintenance` and `runProdCron` (cache warm + pre-index + alert scan + webhook dispatch) |
+---
 
-## Endpoints
+## 12. Deployment & Release
 
-Main HTTP routes handled by `handleApi`:
+The release process (what happened for **v6.2.1**):
 
-| Method | Path | Auth | Purpose |
-| --- | --- | --- | --- |
-| GET | `/sitemap.xml`, `/robots.txt`, `/feed.xml`, `/favicon.ico` | none | SEO/static SSR artifacts |
-| GET | `/report/:domain` | none | Public HTML tech-stack report page |
-| POST | `/api/v1/analyze` | API key | Analyze a single domain |
-| POST | `/api/v1/batch/analyze` | API key | Analyze up to 50 domains (sequential, per-domain error isolation) |
-| POST | `/api/v1/keys/generate` | none | Provision a new API key (email + tier) |
-| GET | `/api/v1/keys/verify` | key param | Verify a key and return its record |
-| GET | `/api/v1/badge/:domain.svg` | none | Shield-style tech grade badge SVG (cached 1h) |
-| POST | `/api/v1/visitor/identify` | none | Identify a visitor's domain + estimated spend |
-| GET | `/api/v1/visitor/feed` | none | Recent visitor identifications (max 30) |
-| POST | `/api/v1/alerts/track` | none | Track a competitor domain (email, optional webhook) |
-| GET | `/api/v1/alerts/changes` | email param | Stack change history for a user |
-| GET | `/api/v1/alerts/list` | email param | Tracked domains for a user |
-| POST | `/api/v1/webhooks/trigger` | none | Fire-and-forget `stackradar.domain_analyzed` webhook |
-| POST | `/api/v1/checkout/session` | none | Stripe checkout (free tier short-circuits key creation) |
-| POST | `/api/webhooks/checkout` | none | Payment webhook → provision API key + activation notice |
-| GET | `/api/v1/system/stats` | none | Cache/key/request/latency stats |
-| GET | `/api/v1/system/usage`, `/requests`, `/latency`, `/webhooks` | none | Admin dashboards data |
+```mermaid
+flowchart LR
+    BRANCH[feature branch richypati/continue-work] -->|fast-forward| MASTER[master]
+    MASTER --> CI[GitHub Actions CI passes]
+    MASTER --> TAG[annotated tag v6.2.1]
+    TAG --> MIGRATE[wrangler d1 migrations apply --remote]
+    MIGRATE --> DEPLOY[wrangler deploy]
+    DEPLOY --> LIVE[https://stackradar.stackradarapp.workers.dev]
+    LIVE --> VERIFY[curl smoke: stats 200 · analyze 200]
+```
 
-Auth is enforced via `authenticateApiKey`: `x-api-key` header, `key` query param, or `Authorization: Bearer`; missing keys fall back to a demo sandbox key.
+| Step | Command / action | Notes |
+|---|---|---|
+| Merge | `git push origin <branch>:master` | fast-forward when the branch is ahead of origin/master |
+| Tag | `git tag -a v6.2.1 -m "..."` then `git push origin v6.2.1` | matches CHANGELOG entry + `package.json` version |
+| Migrate | `wrangler d1 migrations apply stackradar-db --remote` | idempotent; applies only unapplied migrations |
+| Deploy | `wrangler deploy` (from `workers/`) | uploads Worker code + static assets; prints new Version ID |
+| Verify | `curl` `/api/v1/system/stats`, `/`, and a live `/analyze` | health + functional smoke |
+
+(Express/Render deploys follow the same tag flow via `render.yaml` auto-deploys on `master`.)
+
+---
+
+## 13. Known Drift Between Implementations
+
+These are intentional or accepted differences today — worth knowing when reading the code:
+
+1. **Schema**: Express has 5 tables; Worker has 7 (`stack_changes`, `webhook_logs`).
+2. **Signature catalog**: Express 36 matchers vs Worker 56.
+3. **Alerts**: Worker has full snapshot-diffing + change history; Express only tracks/lists domains.
+4. **Admin endpoints**: Worker exposes `/api/v1/system/{usage,requests,latency,webhooks}`; Express has `/stats` only.
+5. **Rate limiting**: Express uses IP rate limiting; Worker enforces per-key quotas only.
+6. **Port normalization**: `normalizeDomain` strips ports in the Express build (fixed in `1c1f5b2`); the Worker build does **not** yet strip ports.
+7. **Cache expiry**: the ISO-vs-`CURRENT_TIMESTAMP` comparison bug was fixed in the Express `lib/db.js` (`1c1f5b2`); the Worker uses ISO comparisons and was never affected.
+8. **`contact_emails`**: removed from the product in v6.1.0, but the Express `lib/prober.js` still emits the field; the Worker does not.
+
+---
+
+## 14. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Prober** | The module that fetches a target site and builds an `AnalysisResult`. |
+| **Signature** | A named regex/header pattern for one technology, with a `$`/mo estimate. |
+| **AnalysisResult** | The JSON object describing one domain (tech stack, security grade, budget). |
+| **Budget tier** | Enterprise / Growth / Bootstrap classification of `total_cost_usd`. |
+| **D1** | Cloudflare's serverless SQLite (drop-in SQLite syntax). |
+| **Sandbox key** | The auto-seeded demo key (`sr_live_demo_sandbox_*`, pro tier) used when no key is supplied. |
+| **SSRF** | Server-Side Request Forgery — prevented by `isSafeDomain` before any outbound probe. |
+| **SEED / POPULAR_DOMAINS** | Curated lists used to pre-warm the cache for fast SEO/report responses. |
+| **`waitUntil` / `ctx`** | Worker mechanism to finish background work (e.g. webhook dispatch) after the response is sent. |
+
+---
+
+*StackRadar v6.2.1 — cloud-agnostic by design: one domain-intelligence engine, two runtimes, one API.*
