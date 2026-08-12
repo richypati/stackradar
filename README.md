@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/badge/version-v6.0.0-blue.svg)](https://github.com/richypati/stackradar/releases/tag/v6.0.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-StackRadar is an autonomous B2B SaaS platform that performs real-time technology stack fingerprinting, estimated monthly software budget calculations ($/mo), SSL security auditing, reverse IP visitor identification, and competitor tracking.
+StackRadar is an autonomous B2B SaaS platform that performs real-time technology stack fingerprinting, estimated monthly software budget calculations ($/mo), SSL security auditing, visitor activity tracking, and competitor tracking.
 
 ---
 
@@ -13,7 +13,7 @@ StackRadar is an autonomous B2B SaaS platform that performs real-time technology
 - 🎯 **Technology Fingerprinting**: Detects 50+ modern frameworks, analytics, CDNs, payments, and CMS tools.
 - 💰 **Estimated Monthly Tech Budget ($/mo)**: Calculates monthly tech spend (Enterprise `$3k+/mo`, Growth `$800-$3k/mo`, Bootstrap `<$800/mo`).
 - 📊 **Mass Batch CSV Exporter (`/batch.html`)**: Enrich 50+ domains simultaneously and export formatted CSV lead lists.
-- 👁️ **Reverse IP Anonymous Visitor Identifier (`/radar.html`)**: 1-line JS tracker (`radar.js`) for corporate traffic lead feeds.
+- 👁️ **Visitor Activity Feed (`/radar.html`)**: 1-line JS snippet (`radar.js`) that records the domains, IPs, page paths, and estimated spend of your site's visitors.
 - 🔔 **Competitor Change Tracker (`/alerts.html`)**: Monitor competitor tech stack installs & removals.
 - 🛡️ **Dynamic SVG Trust Badges**: Real-time vector security badges (`/api/v1/badge/:domain.svg`).
 - 💳 **Production Stripe Gateway**: Connected to official Stripe Checkout Session API for subscription payments.

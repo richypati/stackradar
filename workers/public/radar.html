@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Reverse IP Anonymous Visitor Radar | StackRadar</title>
+  <title>Visitor Activity Feed | StackRadar</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -36,23 +36,23 @@
     <div class="flex-between align-center" style="margin-bottom: 2rem;">
       <div>
         <span class="status-badge online" style="margin-bottom: 0.5rem; display: inline-block;">ENTERPRISE FEATURE</span>
-        <h1>Reverse IP Anonymous Website Visitor Radar</h1>
-        <p>Identify corporate website traffic, tech budgets, and active pages in real-time.</p>
+        <h1>Visitor Activity Feed</h1>
+        <p>See which domains are visiting your site — visitor IP, page path, and estimated spend — updated in real time.</p>
       </div>
       <button class="btn btn-primary" onclick="loadVisitorFeed()">⚡ Refresh Visitor Feed</button>
     </div>
 
     <!-- 1-Line Embed Code Card -->
     <div class="card" style="margin-bottom: 2.5rem;">
-      <h3>Embed 1-Line Tracker Snippet on Your Website</h3>
-      <p style="font-size: 0.9rem; margin: 0.5rem 0;">Paste this script in your website <code>&lt;head&gt;</code> to start identifying high-value corporate visitors:</p>
-      <pre class="code-block" style="margin-top: 0;">&lt;script src="https://stackradar.stackradarapp.workers.dev/radar.js" async&gt;&lt;/script&gt;</pre>
+      <h3>Embed 1-Line Snippet on Your Website</h3>
+      <p style="font-size: 0.9rem; margin: 0.5rem 0;">Paste this script in your website <code>&lt;head&gt;</code> to record visitor activity (IP + page + estimated spend) in your feed:</p>
+      <pre class="code-block" style="margin-top: 0;">&lt;script src="/radar.js" async&gt;&lt;/script&gt;</pre>
     </div>
 
     <!-- Live Visitor Feed Table -->
     <section class="card">
       <div class="flex-between align-center" style="margin-bottom: 1.2rem;">
-        <h3>Live Corporate Traffic Stream</h3>
+        <h3>Live Visitor Activity</h3>
         <span class="status-badge online" id="visitor-status">LIVE STREAMING</span>
       </div>
 
@@ -61,15 +61,15 @@
           <thead>
             <tr style="border-bottom: 1px solid var(--border-color); color: var(--text-muted);">
               <th style="padding: 0.75rem 0.5rem;">Time</th>
-              <th style="padding: 0.75rem 0.5rem;">Visitor Corporate Domain</th>
-              <th style="padding: 0.75rem 0.5rem;">Est. Tech Budget</th>
+              <th style="padding: 0.75rem 0.5rem;">Domain</th>
+              <th style="padding: 0.75rem 0.5rem;">Est. Spend</th>
               <th style="padding: 0.75rem 0.5rem;">Page Path</th>
               <th style="padding: 0.75rem 0.5rem;">Visitor IP</th>
             </tr>
           </thead>
           <tbody id="visitor-table-body">
             <tr>
-              <td colspan="5" style="padding: 1.5rem; text-align: center; color: var(--text-dim);">Loading live corporate traffic feed...</td>
+              <td colspan="5" style="padding: 1.5rem; text-align: center; color: var(--text-dim);">Loading visitor activity feed...</td>
             </tr>
           </tbody>
         </table>
@@ -116,11 +116,7 @@
         } else {
           tbody.innerHTML = `
             <tr style="border-bottom: 1px solid var(--border-color);">
-              <td style="padding: 0.75rem 0.5rem; font-size: 0.85rem; color: var(--text-dim);">${new Date().toLocaleTimeString()}</td>
-              <td style="padding: 0.75rem 0.5rem; font-weight: 700; color: #fff;">stripe.com</td>
-              <td style="padding: 0.75rem 0.5rem; font-weight: 800; color: #a78bfa;">$4,800 / mo</td>
-              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); color: var(--accent);">/pricing</td>
-              <td style="padding: 0.75rem 0.5rem; font-family: var(--font-mono); font-size: 0.85rem; color: var(--text-muted);">198.51.100.42</td>
+              <td colspan="5" style="padding: 1.5rem; text-align: center; color: var(--text-dim);">No visitor activity recorded yet — add the snippet to your site to see activity here.</td>
             </tr>
           `;
         }

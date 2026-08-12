@@ -33,7 +33,7 @@ At a glance:
 - **What it does:** given a public domain, it detects 50+ web technologies (frameworks, CDNs, CMS, analytics, payments), computes a **security grade (A+–C)**, and estimates the site's **monthly technology budget** (`$X / mo`).
 - **Primary interface:** a JSON REST API (`/api/v1/*`) protected by per-tier API keys with monthly quotas.
 - **Secondary interfaces:** SEO/SSR HTML report pages (`/report/:domain`), `sitemap.xml`, `robots.txt`, `feed.xml`, and dynamic SVG badges (`/api/v1/badge/:domain.svg`).
-- **Frontend:** vanilla HTML/CSS/JS SPA-style pages served statically (home scanner, batch exporter, radar feed, alerts dashboard, docs, dev portal).
+- **Frontend:** vanilla HTML/CSS/JS SPA-style pages served statically (home scanner, batch exporter, visitor feed, alerts dashboard, docs, dev portal).
 - **Production host:** Cloudflare Workers + D1 (SQLite) — `https://stackradar.stackradarapp.workers.dev`
 - **Alternative host:** a Node/Express build that can run on Render, Docker, or anywhere Node runs.
 
@@ -108,7 +108,7 @@ stackradar/
 │   ├── index.html             landing page + hero scanner
 │   ├── dashboard.html         dev portal + interactive sandbox
 │   ├── batch.html             mass CSV exporter
-│   ├── radar.html             reverse-IP visitor feed
+│   ├── radar.html             visitor activity feed (IP + page + estimated spend)
 │   ├── alerts.html            competitor tracking
 │   ├── docs.html              API docs with SDK code tabs
 │   ├── app.js                 shared client logic (~400 lines)
@@ -146,7 +146,7 @@ stackradar/
 
 ## 4. The Core Analysis Pipeline
 
-**This is the heart of the product.** Every feature (single scan, batch, badge, report, alerts, visitor ID) ultimately runs this pipeline for a domain.
+**This is the heart of the product.** Every feature (single scan, batch, badge, report, alerts, visitor logging) ultimately runs this pipeline for a domain.
 
 ```
    input domain (string)
@@ -457,7 +457,7 @@ erDiagram
 | `api_keys` | Key lifecycle, tier, monthly quota & usage | both |
 | `domain_cache` | 24h analysis cache (JSON per domain) | both |
 | `request_logs` | Per-request latency & status audit trail | both |
-| `visitor_logs` | Visitor-identification feed for `/radar.html` | both |
+| `visitor_logs` | Visitor activity feed for `/radar.html` (visitor IP + domain + page path + estimated spend) | both |
 | `tracked_domains` | Competitor alert subscriptions (+ `stack_snapshot`, `webhook_url` in Worker) | both (Worker richer) |
 | `stack_changes` | Detected tech added/removed events | Worker only |
 | `webhook_logs` | Webhook delivery outcomes | Worker only |
@@ -488,8 +488,8 @@ erDiagram
 | POST | `/api/v1/keys/generate` | none | Provision a key (`{ email, tier? }`) |
 | GET | `/api/v1/keys/verify` | key | Verify a key and return its record |
 | GET | `/api/v1/badge/:domain.svg` | none | Shield-style SVG trust badge (1h cache) |
-| POST | `/api/v1/visitor/identify` | none | Identify visitor domain + estimated spend |
-| GET | `/api/v1/visitor/feed` | none | Recent visitor identifications (max 30) |
+| POST | `/api/v1/visitor/identify` | none | Log a visitor hit (domain + IP + page path + estimated spend) |
+| GET | `/api/v1/visitor/feed` | none | Recent visitor activity (max 30) |
 | POST | `/api/v1/alerts/track` | none | Track a competitor domain (+ optional `webhook_url`) |
 | GET | `/api/v1/alerts/list` | email | Tracked domains for a user |
 | GET | `/api/v1/alerts/changes` | email | Stack-change history *(Worker only)* |
