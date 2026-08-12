@@ -172,7 +172,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 350,
     htmlPatterns: [/cdn\.shopify\.com/, /Shopify\.shop/, /Shopify\.theme/],
-    headers: { 'x-shopify-stage': /.*/, 'server': /cloudflare/i },
+    headers: { 'x-shopify-stage': /.*/ },
     source: 'existing catalog (public fingerprint research)',
     evidence: ['cdn.shopify.com', 'Shopify.shop', 'x-shopify-stage: production']
   },
@@ -1996,9 +1996,8 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [/\.pages\.dev/],
-    headers: { 'cf-ray': /.*/ },
     source: 'vendor docs',
-    evidence: ['xxxx.pages.dev', 'cf-ray: 1234']
+    evidence: ['xxxx.pages.dev']
   },
   {
     name: 'Cloudflare Workers',
@@ -2007,9 +2006,8 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [/\.workers\.dev/],
-    headers: { 'cf-ray': /.*/ },
     source: 'vendor docs',
-    evidence: ['xxxx.workers.dev', 'cf-ray: 1234']
+    evidence: ['xxxx.workers.dev']
   },
   {
     name: 'Firebase Hosting',
@@ -2129,7 +2127,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'magento',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/magento/, /static\/version/, /mage\//],
+    htmlPatterns: [/Magento_/, /static\/version[0-9]+\/mage\//],
     headers: {},
     source: 'vendor docs',
     evidence: ['Magento_Storefront', 'static/version123/mage/']
