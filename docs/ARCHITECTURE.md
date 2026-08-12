@@ -118,7 +118,8 @@ stackradar/
 │   ├── full_e2e_suite.js      Puppeteer 10-stage E2E (also used in CI)
 │   ├── batch_scan_top1000.js  pre-index 50+ seed domains into cache
 │   ├── maintenance_worker.js  Render background worker loops (30m + 60m)
-│   └── prod_cron.js           60-min production cron loop
+│   ├── prod_cron.js           60-min production cron loop
+│   └── verify_stripe.js       Stripe key self-check (see §10.1)
 ├── test/                      Express test suites (see §11)
 │   ├── app.test.js            unit tests (SSRF, normalize, signatures, XSS, DB path)
 │   ├── lib.test.js            library unit suite
@@ -599,6 +600,49 @@ graph LR
 - **Free tier** (`/checkout/session` with `tier: "free"`): key created instantly, no payment.
 - **Paid tiers** (`starter` $29, `pro` $99, `scale` $249 /mo): creates a Stripe Checkout **subscription** session; the redirect goes to `{origin}/dashboard.html?session_id=...`.
 - **Webhook ingestion** (`/api/webhooks/checkout`): parses **both** Stripe (`customer_email` + `plan_tier`) and LemonSqueezy (`data.attributes.user_email` + `first_order_item.variant_name`) payloads, then provisions the key at the matching tier.
+
+### 10.1 Activating live billing
+
+Stripe billing is **off until the operator provides a Stripe secret key** — the
+checkout session creation and webhook signature verification already exist and
+fail closed, but both are gated on `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`
+being configured in the running runtime. This is a **manual, operator step** —
+it requires the operator's real Stripe keys, which are never committed.
+
+**Test vs live mode.** Keys from https://dashboard.stripe.com/apikeys come in two
+flavors: `sk_test_*` (**test mode** — fake payments, safe for dev) and `sk_live_*`
+(**live mode** — real charges). The Stripe API reports the account mode via
+`live_mode` on `GET /v1/balance`. Start with `sk_test_*`; switch to `sk_live_*`
+only when ready to take real money.
+
+**Self-check.** `scripts/verify_stripe.js` (Node, no deps beyond built-ins) reads
+`STRIPE_SECRET_KEY` from the env or `.env`, and:
+
+| Condition | Output | Exit |
+|---|---|---|
+| Key missing/empty | Prints the exact `wrangler secret put` commands + Render secret names | `1` |
+| Key valid | Reports test vs live mode (`live_mode`, plus `livemode`/`type` from `/v1/account`), `PASS` | `0` |
+| Key rejected (`401`) | Auth-failure message; never echoes the key (Stripe error bodies can contain it, so they are not printed) | `1` |
+| Network error | Failure message | `1` |
+
+**Set the secrets.**
+
+- **Cloudflare Worker** (production runtime, from `workers/`):
+
+  ```bash
+  npx wrangler secret put STRIPE_SECRET_KEY        # from https://dashboard.stripe.com/apikeys
+  npx wrangler secret put STRIPE_WEBHOOK_SECRET     # from https://dashboard.stripe.com/webhooks
+  ```
+
+- **Render / Express self-host** — add these as **secret** env vars (Render
+  dashboard, or `render.yaml` entries with `sync: false`): `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`. The webhook endpoint is `POST /api/webhooks/checkout`.
+
+> **Email delivery (Stream B):** account-verification and password-reset emails
+> only reach users when `MAILER=resend` **and** `RESEND_API_KEY` are set (Worker:
+> `npx wrangler secret put RESEND_API_KEY`; Render: a `RESEND_API_KEY` secret).
+> With the default `MAILER=console`, those emails are logged to stdout instead of
+> delivered — signup/verification/reset flows still work, but no email is sent.
 
 ---
 

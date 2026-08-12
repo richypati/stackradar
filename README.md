@@ -50,6 +50,38 @@ Production runs on Cloudflare Workers: **https://stackradar.stackradarapp.worker
 
 ---
 
+## 💳 Activating Live Billing
+
+Stripe billing is **off until you provide a Stripe secret key**. The checkout flow (`createStripeCheckoutSession` in `lib/payments.js` / `workers/src/lib/payments.ts`) and webhook signature verification exist and fail closed; they are gated entirely on `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`.
+
+**Test vs live mode.** Keys from https://dashboard.stripe.com/apikeys are prefixed `sk_test_*` (test mode — fake payments, safe for dev) or `sk_live_*` (live billing — real charges). The Stripe API reports the account mode (`live_mode`) in the `/v1/balance` response. Use `sk_test_*` during development; only switch to `sk_live_*` when you are ready to take real money.
+
+**Self-check.** Verify a configured key is set and reachable, and confirm which mode it is in:
+
+```bash
+node scripts/verify_stripe.js   # reads STRIPE_SECRET_KEY from env or .env
+```
+
+- No key set → prints the setup commands below and exits `1`.
+- Valid key → reports test vs live mode, prints `PASS`, exits `0`.
+- Rejected key (401) or unreachable → prints a clear failure and exits `1`.
+- It never prints the key itself.
+
+**Set the secrets.**
+
+Cloudflare Worker (production runtime):
+
+```bash
+npx wrangler secret put STRIPE_SECRET_KEY        # from https://dashboard.stripe.com/apikeys
+npx wrangler secret put STRIPE_WEBHOOK_SECRET     # from https://dashboard.stripe.com/webhooks
+```
+
+Render / Express self-host — set these as **secret** env vars (Render dashboard, or `render.yaml` entries with `sync: false`; never commit real values): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
+
+> **Email delivery (Stream B):** account-verification and password-reset emails only actually reach users when `MAILER=resend` and `RESEND_API_KEY` are set (Worker: `npx wrangler secret put RESEND_API_KEY`; Render: a `RESEND_API_KEY` secret). With the default `MAILER=console` those emails are logged to stdout instead of delivered.
+
+---
+
 ## 🚀 Quickstart Local Setup
 
 1. **Clone Repository**:
