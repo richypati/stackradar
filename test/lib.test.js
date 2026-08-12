@@ -394,6 +394,35 @@ async function testSignatures() {
     const total = matches.reduce((sum, t) => sum + (t.estimated_cost || 0), 0);
     assert.ok(total >= 3000, `expected Enterprise-level spend, got $${total}`);
   });
+
+  await test('Tailwind/Bootstrap class-name prose does not match; asset refs do', () => {
+    const classOnly = matchSignatures({}, '<body class="flex items-center px-4"><div class="container row col-md-6 btn btn-primary"></body>');
+    assert.ok(!classOnly.some(m => m.name === 'Tailwind CSS'), 'class prose must not match Tailwind');
+    assert.ok(!classOnly.some(m => m.name === 'Bootstrap'), 'class prose must not match Bootstrap');
+    const assets = matchSignatures({}, '<link rel="stylesheet" href="https://cdn.tailwindcss.com/3.4.0"><link href="/dist/css/bootstrap.min.css">');
+    assert.ok(assets.some(m => m.name === 'Tailwind CSS'), 'tailwind asset URL should match');
+    assert.ok(assets.some(m => m.name === 'Bootstrap'), 'bootstrap asset should match');
+  });
+
+  await test('Nginx requires the version slash; Varnish requires x-varnish', () => {
+    assert.ok(!matchSignatures({ server: 'nginx' }, '').some(m => m.name === 'Nginx'), 'bare nginx server should not match');
+    assert.ok(matchSignatures({ server: 'nginx/1.24.0' }, '').some(m => m.name === 'Nginx'), 'nginx/version should match');
+    assert.ok(!matchSignatures({ via: '1.1 varnish (Fastly)' }, '').some(m => m.name === 'Varnish'), 'Fastly via should not match Varnish');
+    assert.ok(matchSignatures({ 'x-varnish': '1234' }, '').some(m => m.name === 'Varnish'), 'x-varnish header should match');
+  });
+
+  await test('bare-substring prose patterns are anchored to asset/domain markers', () => {
+    const prose = '<html><p>swr redux axios lodash dayjs preact claude anthropic onetrust keycloak gsap slick swiper gatsby</p></html>';
+    const names = matchSignatures({}, prose).map(m => m.name);
+    for (const banned of ['SWR', 'Redux', 'Axios', 'Lodash', 'dayjs', 'Preact', 'Anthropic', 'OneTrust', 'Keycloak', 'GSAP', 'Slick', 'Swiper', 'Gatsby']) {
+      assert.ok(!names.includes(banned), `${banned} must not match on bare prose`);
+    }
+    const anchored = matchSignatures({}, '<script src="/js/jquery-3.7.1.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script><a href="/user/login/keycloak">log in</a>');
+    const anchoredNames = anchored.map(m => m.name);
+    assert.ok(anchoredNames.includes('jQuery'), 'jquery asset should match');
+    assert.ok(anchoredNames.includes('GSAP'), 'gsap cdn asset should match');
+    assert.ok(anchoredNames.includes('Keycloak'), 'keycloak login path should match');
+  });
 }
 
 // ------------------------------------------------------------------

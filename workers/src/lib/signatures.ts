@@ -147,10 +147,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'tailwind',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/tailwind/i, /class="[^"]*(?:flex|grid|hidden|px-|py-|text-|bg-|shadow-)[^"]*"/],
+    htmlPatterns: [/cdn\.tailwindcss\.com/, /tailwindcss\/dist\//, /tailwindcss(?:@|\.min\.css)/, /tailwind\.config\.(?:js|cjs|mjs|ts)/, /tailwindcss\.com\/docs/],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['class="flex items-center px-4"', 'tailwindcss']
+    evidence: ['cdn.tailwindcss.com', 'tailwindcss@3.4/dist/tailwind.min.css', 'tailwind.config.js', 'tailwindcss.com/docs']
   },
   {
     name: 'Bootstrap',
@@ -158,10 +158,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'bootstrap',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/bootstrap(?:\.min)?\.(?:css|js)/i, /class="[^"]*(?:container|row|col-md-|btn-primary)[^"]*"/],
+    htmlPatterns: [/bootstrap(?:\.min)?\.(?:css|js)/i, /cdn\.jsdelivr\.net\/npm\/bootstrap/],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['bootstrap.min.css', 'class="container"', 'class="btn btn-primary"']
+    evidence: ['bootstrap.min.css', 'bootstrap.bundle.min.js', 'cdn.jsdelivr.net/npm/bootstrap@5.3/dist/css/bootstrap.min.css']
   },
 
   // E-Commerce & CMS
@@ -511,10 +511,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'keycloak',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/keycloak/],
+    htmlPatterns: [/keycloak\.org/, /auth\/realms\//, /keycloak\.js/, /login\/keycloak/],
     headers: { 'x-keycloak': /.*/ },
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['keycloak.js', 'auth/realms', 'x-keycloak']
+    evidence: ['keycloak.js', 'auth/realms', 'keycloak.org', 'user/login/keycloak']
   },
   {
     name: 'Amazon Cognito',
@@ -568,10 +568,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'contentful',
     confidence: 'high',
     estimated_cost: 450,
-    htmlPatterns: [/contentful/],
+    htmlPatterns: [/contentful\.com/, /ctfassets\.net/],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['contentful.js', 'ctfassets.net']
+    evidence: ['ctfassets.net', 'contentful.com']
   },
 
   // AI Tooling
@@ -581,10 +581,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'openai',
     confidence: 'medium',
     estimated_cost: 500,
-    htmlPatterns: [/openai/, /chatgpt/],
+    htmlPatterns: [/openai\.com/, /chatgpt\.com/, /platform\.openai\.com/],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['platform.openai.com', 'chatgpt.com']
+    evidence: ['platform.openai.com', 'chatgpt.com', 'openai.com']
   },
   {
     name: 'Anthropic',
@@ -592,10 +592,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'anthropic',
     confidence: 'medium',
     estimated_cost: 500,
-    htmlPatterns: [/anthropic/, /claude/],
+    htmlPatterns: [/anthropic\.com/, /@anthropic-ai\//, /\bclaude\.ai\b/],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['anthropic.com', 'claude.ai']
+    evidence: ['@anthropic-ai/sdk', 'anthropic.com', 'claude.ai']
   },
   {
     name: 'LangChain',
@@ -603,10 +603,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'langchain',
     confidence: 'medium',
     estimated_cost: 250,
-    htmlPatterns: [/langchain/],
+    htmlPatterns: [/langchain\.ai/, /@langchain\//, /langchain-js/],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['langchain', 'langchain-js']
+    evidence: ['langchain-js', 'langchain.ai', '@langchain/core']
   },
   {
     name: 'Vercel AI SDK',
@@ -614,10 +614,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'vercel',
     confidence: 'medium',
     estimated_cost: 100,
-    htmlPatterns: [/ai-sdk/],
+    htmlPatterns: [/@ai-sdk\//],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['ai-sdk', '@vercel/ai']
+    evidence: ['@ai-sdk/react', 'ai-sdk.vercel.ai']
   },
 
   // Monitoring
@@ -627,10 +627,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'grafana',
     confidence: 'high',
     estimated_cost: 500,
-    htmlPatterns: [/grafana/],
+    htmlPatterns: [/grafana\.com/, /grafana\/(?:public\/build|login)/],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['grafana', 'grafana.com']
+    evidence: ['grafana.com', 'grafana/public/build']
   },
   {
     name: 'Kibana',
@@ -638,10 +638,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'kibana',
     confidence: 'high',
     estimated_cost: 800,
-    htmlPatterns: [/kibana/],
+    htmlPatterns: [/kibana\.js/, /elastic\.co\/kibana/, /kibana\/app/],
     headers: {},
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['kibana', 'kibana.js']
+    evidence: ['kibana.js', 'elastic.co/kibana']
   },
 
   // Payments
@@ -686,10 +686,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'googlebigquery',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/bigquery/, /bigquery\.googleapis\.com/],
+    htmlPatterns: [/bigquery\.googleapis\.com/, /googleapis\.com\/bigquery/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['bigquery.googleapis.com/bigquery/v2', 'googleapis.com/bigquery']
+    evidence: ['bigquery.googleapis.com/bigquery/v2']
   },
   {
     name: 'Amazon Redshift',
@@ -719,10 +719,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'clickhouse',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/clickhouse/],
+    htmlPatterns: [/clickhouse\.com/, /clickhouse\.tech/],
     headers: { 'x-clickhouse-server': /.*/ },
     source: 'public response headers observed on ClickHouse-hosted services',
-    evidence: ['x-clickhouse-server: ClickHouse/23.8', 'x-clickhouse-summary', 'clickhouse.com']
+    evidence: ['x-clickhouse-server: ClickHouse/23.8', 'clickhouse.com']
   },
   {
     name: 'Snowplow',
@@ -730,10 +730,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'snowplow',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/snowplow\.js/, /sp\.js/],
+    htmlPatterns: [/snowplow\.js/, /snowplow\.io/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['snowplow.js', 'sp.js', 'snowplow.io']
+    evidence: ['snowplow.js', 'snowplow.io']
   },
   {
     name: 'RudderStack',
@@ -741,7 +741,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'rudderstack',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/rudderstack/, /cdn\.rudderlabs\.com/],
+    htmlPatterns: [/cdn\.rudderlabs\.com/, /rudderstack\.com/],
     headers: {},
     source: 'vendor docs',
     evidence: ['cdn.rudderlabs.com', 'rudderstack.com']
@@ -752,7 +752,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'fivetran',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/fivetran/],
+    htmlPatterns: [/fivetran\.com/],
     headers: {},
     source: 'vendor docs',
     evidence: ['fivetran.com']
@@ -945,7 +945,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'onetrust',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/onetrust/, /onetrustcdn\.com/, /cookielaw\.org/],
+    htmlPatterns: [/onetrustcdn\.com/, /cookielaw\.org/, /OtAutoBlock\.js/, /window\.OneTrust\b/],
     headers: {},
     source: 'vendor docs',
     evidence: ['cdn.cookielaw.org/consent/xxx/OtAutoBlock.js', 'window.OneTrust', 'onetrustcdn.com']
@@ -1973,10 +1973,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'github',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/\.github\.io/],
+    htmlPatterns: [],
     headers: { 'server': /GitHub\.com/i },
     source: 'public response headers',
-    evidence: ['user.github.io', 'server: GitHub.com']
+    evidence: ['server: GitHub.com']
   },
   {
     name: 'GitLab Pages',
@@ -1996,6 +1996,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [/\.pages\.dev/],
+    headers: {},
     source: 'vendor docs',
     evidence: ['xxxx.pages.dev']
   },
@@ -2006,6 +2007,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [/\.workers\.dev/],
+    headers: {},
     source: 'vendor docs',
     evidence: ['xxxx.workers.dev']
   },
@@ -2160,10 +2162,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'woocommerce',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/wp-content\/plugins\/woocommerce/, /woocommerce/, /woocommerce-cart/],
+    htmlPatterns: [/wp-content\/plugins\/woocommerce/, /woocommerce\.com\/wp-content\//, /woocommerce\.com\/xmlrpc\.php/, /woocommerce-cart/, /woocommerce\/blocks/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['wp-content/plugins/woocommerce', 'woocommerce-cart']
+    evidence: ['wp-content/plugins/woocommerce', 'woocommerce.com', 'woocommerce-cart']
   },
   {
     name: 'BigCommerce',
@@ -2283,10 +2285,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'gatsby',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/gatsby/, /___gatsby/],
+    htmlPatterns: [/___gatsby/, /gatsbyjs\.com/, /gatsby\.min\.js/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['___gatsby', 'gatsby']
+    evidence: ['___gatsby', 'gatsbyjs.com']
   },
   {
     name: 'Eleventy (11ty)',
@@ -2406,10 +2408,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'preact',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/preact/],
+    htmlPatterns: [/preactjs\.com/, /preact\.(?:min\.)?js/, /preact\/dist/, /@preact\//],
     headers: {},
     source: 'vendor docs',
-    evidence: ['preactjs.com', 'preact']
+    evidence: ['preactjs.com', 'preact/dist/preact.min.js']
   },
   {
     name: 'Ember',
@@ -2439,7 +2441,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'jquery',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/jquery[-_.](?:min\.)?js/, /jquery\.com/, /\$\.ajax/],
+    htmlPatterns: [/jquery(?:[-_.](?:\d[\w.-]*)?)?(?:\.min)?\.js/, /jquery\.com/, /\$\.ajax/],
     headers: {},
     source: 'vendor docs',
     evidence: ['jquery.min.js', 'jquery-3.7.1.min.js']
@@ -2529,7 +2531,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'lodash',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/lodash/],
+    htmlPatterns: [/lodash\.(?:min\.)?js/, /lodash\.com/],
     headers: {},
     source: 'vendor docs',
     evidence: ['lodash.min.js', 'lodash.com']
@@ -2551,7 +2553,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'dayjs',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/dayjs/],
+    htmlPatterns: [/dayjs\.(?:min\.)?js/, /dayjs\/dist/, /day\.js\.org/],
     headers: {},
     source: 'vendor docs',
     evidence: ['dayjs.min.js', 'day.js.org']
@@ -2562,7 +2564,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'axios',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/axios/],
+    htmlPatterns: [/axios\.(?:min\.)?js/, /axios-http\.com/, /cdnjs\.cloudflare\.com\/ajax\/libs\/axios/],
     headers: {},
     source: 'vendor docs',
     evidence: ['axios.min.js', 'axios-http.com']
@@ -2573,7 +2575,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'swr',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/swr/],
+    htmlPatterns: [/swr\.vercel\.app/, /useSWR\b/],
     headers: {},
     source: 'vendor docs',
     evidence: ['swr.vercel.app', 'useSWR']
@@ -2595,10 +2597,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'redux',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/redux/],
+    htmlPatterns: [/redux\.(?:min\.)?js/, /@reduxjs\//, /reduxjs\.org/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['redux.js', 'reduxjs.org']
+    evidence: ['redux.min.js', 'reduxjs.org', '@reduxjs/toolkit']
   },
   {
     name: 'Zustand',
@@ -2650,7 +2652,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'chartjs',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/chart\.js/, /chartjs/],
+    htmlPatterns: [/chart\.js/],
     headers: {},
     source: 'vendor docs',
     evidence: ['chart.js', 'chartjs.org']
@@ -2661,10 +2663,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'gsap',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/gsap/],
+    htmlPatterns: [/gsap\.(?:min\.)?js/, /cdnjs\.cloudflare\.com\/ajax\/libs\/gsap/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['gsap.min.js', 'greensock.com']
+    evidence: ['gsap.min.js', 'cdnjs.cloudflare.com/ajax/libs/gsap']
   },
   {
     name: 'Three.js',
@@ -2760,10 +2762,10 @@ export const SIGNATURES: TechSignature[] = [
     name: 'Nginx',
     category: 'Web Server',
     icon: 'nginx',
-    confidence: 'high',
+    confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [],
-    headers: { 'server': /nginx\/?[0-9.]*/i },
+    headers: { 'server': /nginx\/\d/i },
     source: 'public response headers',
     evidence: ['server: nginx/1.24.0']
   },
@@ -2881,12 +2883,12 @@ export const SIGNATURES: TechSignature[] = [
     name: 'Varnish',
     category: 'Web Server',
     icon: 'varnish',
-    confidence: 'high',
+    confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [],
-    headers: { 'via': /varnish/i, 'x-varnish': /.*/ },
+    headers: { 'x-varnish': /.*/ },
     source: 'public response headers',
-    evidence: ['via: 1.1 varnish-v4', 'x-varnish: 1234']
+    evidence: ['x-varnish: 1234 5678']
   },
   {
     name: 'Uvicorn',
@@ -2984,7 +2986,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'radix',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/@radix-ui/, /radix-/],
+    htmlPatterns: [/@radix-ui/, /radix-ui\.com/],
     headers: {},
     source: 'vendor docs',
     evidence: ['@radix-ui/react', 'radix-ui.com']
@@ -3140,10 +3142,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'swiper',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/swiper/],
+    htmlPatterns: [/swiper-bundle\.(?:min\.)?js/, /swiper\.(?:min\.)?js/, /swiper@\d/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['swiper-bundle.min.js', 'swiperjs.com']
+    evidence: ['swiper-bundle.min.js', 'assets/swiper.js', 'swiper@11/dist/swiper-bundle.min.js']
   },
   {
     name: 'Slick',
@@ -3151,7 +3153,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'slick',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/slick/],
+    htmlPatterns: [/slick\.(?:min\.)?js/, /kenwheeler\.github\.io\/slick/],
     headers: {},
     source: 'vendor docs',
     evidence: ['slick.min.js', 'kenwheeler.github.io/slick']
@@ -3162,7 +3164,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'datatables',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/datatables/],
+    htmlPatterns: [/dataTables\.(?:min\.)?js/, /jquery\.dataTables/],
     headers: {},
     source: 'vendor docs',
     evidence: ['jquery.dataTables.min.js', 'datatables.net']
@@ -3173,7 +3175,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'select2',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/select2/],
+    htmlPatterns: [/select2\.(?:min\.)?js/],
     headers: {},
     source: 'vendor docs',
     evidence: ['select2.min.js', 'select2.org']
@@ -3184,7 +3186,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'tinymce',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/tinymce/],
+    htmlPatterns: [/tinymce\.(?:min\.)?js/, /tinymce\/js\/tinymce/],
     headers: {},
     source: 'vendor docs',
     evidence: ['tinymce.min.js', 'tinymce.com']
@@ -3195,10 +3197,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'ckeditor',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/ckeditor/],
+    htmlPatterns: [/ckeditor\.js/, /ckeditor5/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['ckeditor.js', 'ckeditor.com']
+    evidence: ['ckeditor.js', 'ckeditor5']
   },
   {
     name: 'SweetAlert',
@@ -3206,10 +3208,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'sweetalert',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/sweetalert/],
+    htmlPatterns: [/sweetalert(?:2)?\.all(?:\.min)?\.js/, /sweetalert2@/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['sweetalert2.all.min.js', 'sweetalert2.github.io']
+    evidence: ['sweetalert2.all.min.js', 'sweetalert2@11']
   },
   {
     name: 'Toastr',
@@ -3217,7 +3219,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'toastr',
     confidence: 'medium',
     estimated_cost: 0,
-    htmlPatterns: [/toastr/],
+    htmlPatterns: [/toastr\.(?:min\.)?js/],
     headers: {},
     source: 'vendor docs',
     evidence: ['toastr.min.js', 'toastr.js.org']
@@ -3320,7 +3322,7 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'salesforce',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/demandware/, /salesforce\.com/],
+    htmlPatterns: [/demandware/],
     headers: { 'server': /demandware/i },
     source: 'public response headers + vendor docs',
     evidence: ['demandware.edgesuite.net', 'server: demandware']
