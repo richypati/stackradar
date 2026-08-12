@@ -253,6 +253,15 @@ async function isVisible(page, selector) {
 // STAGE 7: Developer Portal & Interactive Sandbox
 // ------------------------------------------------------------------
 async function stage7Dashboard(page) {
+  // An anonymous buyer returning from Stripe lands on /dashboard.html?session_id=...
+  // The auth gate must NOT redirect them, so app.js can provision their paid key.
+  const returnUrl = `${BASE_URL}/dashboard.html?session_id=cs_test_e2e&email=stripe-return@e2e.test&tier=starter`;
+  const returnRes = await page.goto(returnUrl, { waitUntil: 'networkidle2', timeout: 45000 });
+  await assert(returnRes.status() < 400, 7, `Dashboard payment-return page returned HTTP ${returnRes.status()}`);
+  await page.waitForSelector('#sandbox-form', { timeout: 15000 });
+  await assert(!page.url().includes('/?auth=1'), 7, 'Dashboard payment return must not redirect to /?auth=1');
+  log('   ✓ Anonymous Stripe return (session_id) bypasses the auth gate');
+
   // The dashboard is auth-gated: establish a session first via the new auth
   // endpoint so the client-side gate sees /auth/me return 200 and lets us in.
   const sessionEmail = `e2e_${Date.now()}@stackradar.io`;
