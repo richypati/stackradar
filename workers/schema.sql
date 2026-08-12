@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS visitor_logs (
   page_path TEXT NOT NULL,
   estimated_spend TEXT,
   owner_email TEXT NOT NULL DEFAULT 'demo@stackradar.io',
+  company TEXT,
+  company_source TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

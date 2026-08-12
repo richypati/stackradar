@@ -569,6 +569,148 @@ async function testVisitors() {
 }
 
 // ------------------------------------------------------------------
+// 7b. Enrichment module (lib/enrichment) — in-process, fetch stubbed
+// ------------------------------------------------------------------
+async function testEnrichmentModule() {
+  console.log('\n▶ 7b. Enrichment module (lib/enrichment)');
+  const enrichment = require('../lib/enrichment');
+  const origFetch = global.fetch;
+
+  async function withStubbedFetch(stub, fn) {
+    global.fetch = stub;
+    try {
+      return await fn();
+    } finally {
+      global.fetch = origFetch;
+    }
+  }
+
+  await test('ENRICHMENT_MODE=none returns source none with no company', async () => {
+    const result = await enrichment.enrichCompany({ ENRICHMENT_MODE: 'none' }, '198.51.100.42');
+    assert.deepStrictEqual(result, { source: 'none' });
+  });
+
+  await test('unset mode defaults to none', async () => {
+    const result = await enrichment.enrichCompany({}, '198.51.100.42');
+    assert.deepStrictEqual(result, { source: 'none' });
+  });
+
+  await test('rdns with a stubbed corporate PTR sets company + source rdns', async () => {
+    const result = await withStubbedFetch(async (url) => {
+      assert.ok(String(url).includes('dns.google/resolve'), 'rdns should query dns.google');
+      assert.ok(String(url).includes('type=PTR'), 'rdns should ask for a PTR record');
+      return new Response(JSON.stringify({ Status: 0, Answer: [{ data: 'host.corp.example.com.' }] }), { status: 200 });
+    }, () => enrichment.enrichCompany({ ENRICHMENT_MODE: 'rdns' }, '198.51.100.42'));
+    assert.strictEqual(result.source, 'rdns');
+    assert.strictEqual(result.company, 'example.com');
+  });
+
+  await test('rdns with an ISP-style PTR returns none (no fabrication)', async () => {
+    const result = await withStubbedFetch(async () =>
+      new Response(JSON.stringify({ Status: 0, Answer: [{ data: 'c-73-1-2-3.hsd1.ca.comcast.net.' }] }), { status: 200 }),
+      () => enrichment.enrichCompany({ ENRICHMENT_MODE: 'rdns' }, '198.51.100.42'));
+    assert.deepStrictEqual(result, { source: 'none' });
+  });
+
+  await test('rdns returns none when the lookup fails (never throws)', async () => {
+    const result = await withStubbedFetch(async () => { throw new Error('network down'); },
+      () => enrichment.enrichCompany({ ENRICHMENT_MODE: 'rdns' }, '198.51.100.42'));
+    assert.deepStrictEqual(result, { source: 'none' });
+  });
+
+  await test('provider mode without a URL returns none (no throw)', async () => {
+    const result = await enrichment.enrichCompany(
+      { ENRICHMENT_MODE: 'provider', ENRICHMENT_PROVIDER_TOKEN: 'test-token' }, '198.51.100.42');
+    assert.deepStrictEqual(result, { source: 'none' });
+  });
+
+  await test('provider mode posts the IP with Bearer auth and reads company/domain', async () => {
+    const calls = [];
+    const result = await withStubbedFetch(async (url, init) => {
+      calls.push({ url: String(url), init });
+      return new Response(JSON.stringify({ company: 'Acme Corp', domain: 'acme.com' }), { status: 200 });
+    }, () => enrichment.enrichCompany(
+      { ENRICHMENT_MODE: 'provider', ENRICHMENT_PROVIDER_URL: 'http://127.0.0.1:9/enrich', ENRICHMENT_PROVIDER_TOKEN: 'test-token' },
+      '198.51.100.42'));
+    assert.deepStrictEqual(result, { company: 'Acme Corp', domain: 'acme.com', source: 'provider' });
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0].url, 'http://127.0.0.1:9/enrich');
+    assert.strictEqual(calls[0].init.headers.Authorization, 'Bearer test-token');
+    assert.deepStrictEqual(JSON.parse(calls[0].init.body), { ip: '198.51.100.42' });
+  });
+
+  await test('provider mode returns none on provider failure', async () => {
+    const result = await withStubbedFetch(async () => { throw new Error('boom'); },
+      () => enrichment.enrichCompany(
+        { ENRICHMENT_MODE: 'provider', ENRICHMENT_PROVIDER_URL: 'http://127.0.0.1:9/enrich', ENRICHMENT_PROVIDER_TOKEN: 'test-token' },
+        '198.51.100.42'));
+    assert.deepStrictEqual(result, { source: 'none' });
+  });
+}
+
+// ------------------------------------------------------------------
+// 7c. Visitor identify stores provider enrichment; the feed includes it
+// ------------------------------------------------------------------
+async function testVisitorEnrichment() {
+  console.log('\n▶ 7c. Visitor identify + provider enrichment end-to-end');
+  const captured = [];
+  const fakeProvider = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      captured.push({ method: req.method, headers: req.headers, body: raw ? JSON.parse(raw) : null });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ company: 'Enriched Corp', domain: 'enriched.com' }));
+    });
+  });
+  await new Promise((r) => fakeProvider.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${fakeProvider.address().port}`;
+
+  try {
+    await stopServer();
+    await startServer({
+      ENRICHMENT_MODE: 'provider',
+      ENRICHMENT_PROVIDER_URL: base,
+      ENRICHMENT_PROVIDER_TOKEN: 'test-token'
+    });
+
+    await test('identify stores + returns company; the feed includes it', async () => {
+      // Seed the cache so the identify analysis is served network-free.
+      seedCachedAnalysis('enrich-e2e.example.com', new Date().toISOString());
+      const ip = '203.0.113.99';
+      const identify = await jpost('/api/v1/visitor/identify', { domain: 'enrich-e2e.example.com', path: '/pricing' }, { 'x-forwarded-for': ip });
+      assert.strictEqual(identify.status, 200);
+      const idJson = await identify.json();
+      assert.strictEqual(idJson.success, true);
+      assert.strictEqual(idJson.company, 'Enriched Corp');
+      assert.strictEqual(idJson.company_source, 'provider');
+
+      const conn = new Database(TEST_DB);
+      const row = conn.prepare('SELECT company, company_source FROM visitor_logs WHERE visitor_ip = ? ORDER BY id DESC LIMIT 1').get(ip);
+      conn.close();
+      assert.ok(row, 'visitor row should exist');
+      assert.strictEqual(row.company, 'Enriched Corp');
+      assert.strictEqual(row.company_source, 'provider');
+
+      const feed = await (await fetch(`${BASE_URL}/api/v1/visitor/feed`)).json();
+      assert.ok(
+        feed.data.some(v => v.company === 'Enriched Corp' && v.company_source === 'provider'),
+        'feed should include the enriched company'
+      );
+
+      const call = captured[captured.length - 1];
+      assert.strictEqual(call.method, 'POST');
+      assert.strictEqual(call.headers.authorization, 'Bearer test-token');
+      assert.deepStrictEqual(call.body, { ip });
+    });
+  } finally {
+    fakeProvider.close();
+    await stopServer();
+    await startServer();
+  }
+}
+
+// ------------------------------------------------------------------
 // 8. Competitor alerts
 // ------------------------------------------------------------------
 async function testAlerts() {
@@ -2048,6 +2190,8 @@ async function main() {
     await testQuota();
     await testBatch();
     await testVisitors();
+    await testEnrichmentModule();
+    await testVisitorEnrichment();
     await testAuth();
     await testKeyOwnership();
     await testPasswordReset();

@@ -38,6 +38,7 @@ import {
   type CrmConfig,
   type CrmPayload,
 } from "../src/lib/integrations";
+import { enrichCompany } from "../src/lib/enrichment";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function privacyEnv(overrideDays: string): PaymentEnv {
@@ -1302,5 +1303,149 @@ describe("org API (C2)", () => {
     expect((await api("/api/v1/orgs/1/keys")).status).toBe(401);
     expect((await post("/api/v1/orgs/1/activate", {})).status).toBe(401);
     expect((await post("/api/v1/orgs/1/members", { email: "a@b.io", role: "member" })).status).toBe(401);
+  });
+});
+
+describe("visitor enrichment (D1)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("ENRICHMENT_MODE=none returns source none with no company", async () => {
+    const noneEnv = { ...env, ENRICHMENT_MODE: "none" } as Env;
+    const result = await enrichCompany(noneEnv, "198.51.100.42");
+    expect(result.source).toBe("none");
+    expect(result.company).toBeUndefined();
+  });
+
+  it("defaults to none when ENRICHMENT_MODE is unset", async () => {
+    const result = await enrichCompany({ ...env, ENRICHMENT_MODE: undefined } as Env, "198.51.100.42");
+    expect(result).toEqual({ source: "none" });
+  });
+
+  it("rdns resolves a corporate PTR to a company", async () => {
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL) => {
+      expect(String(url)).toContain("dns.google/resolve");
+      expect(String(url)).toContain("type=PTR");
+      return new Response(JSON.stringify({ Status: 0, Answer: [{ data: "host.corp.example.com." }] }), { status: 200 });
+    });
+    const rdnsEnv = { ...env, ENRICHMENT_MODE: "rdns" } as Env;
+    const result = await enrichCompany(rdnsEnv, "198.51.100.42");
+    expect(result.source).toBe("rdns");
+    expect(result.company).toBe("example.com");
+  });
+
+  it("rdns returns none for an ISP-style PTR (no fabrication)", async () => {
+    vi.stubGlobal("fetch", async () =>
+      new Response(JSON.stringify({ Status: 0, Answer: [{ data: "c-73-1-2-3.hsd1.ca.comcast.net." }] }), { status: 200 }),
+    );
+    const result = await enrichCompany({ ...env, ENRICHMENT_MODE: "rdns" } as Env, "198.51.100.42");
+    expect(result).toEqual({ source: "none" });
+  });
+
+  it("rdns returns none when the PTR lookup fails (never throws)", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("network down");
+    });
+    const result = await enrichCompany({ ...env, ENRICHMENT_MODE: "rdns" } as Env, "198.51.100.42");
+    expect(result).toEqual({ source: "none" });
+  });
+
+  it("rdns returns none for an empty PTR answer", async () => {
+    vi.stubGlobal("fetch", async () =>
+      new Response(JSON.stringify({ Status: 3 }), { status: 200 }),
+    );
+    const result = await enrichCompany({ ...env, ENRICHMENT_MODE: "rdns" } as Env, "198.51.100.42");
+    expect(result).toEqual({ source: "none" });
+  });
+
+  it("provider mode without a URL returns none (no throw)", async () => {
+    const result = await enrichCompany(
+      { ...env, ENRICHMENT_MODE: "provider", ENRICHMENT_PROVIDER_TOKEN: "test-token" } as Env,
+      "198.51.100.42",
+    );
+    expect(result).toEqual({ source: "none" });
+  });
+
+  it("provider mode posts the IP and reads company/domain", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return new Response(JSON.stringify({ company: "Acme Corp", domain: "acme.com" }), { status: 200 });
+    });
+    const providerEnv = {
+      ...env,
+      ENRICHMENT_MODE: "provider",
+      ENRICHMENT_PROVIDER_URL: "http://127.0.0.1:9/enrich",
+      ENRICHMENT_PROVIDER_TOKEN: "test-token",
+    } as Env;
+    const result = await enrichCompany(providerEnv, "198.51.100.42");
+    expect(result).toEqual({ company: "Acme Corp", domain: "acme.com", source: "provider" });
+    expect(calls.length).toBe(1);
+    expect(calls[0].url).toBe("http://127.0.0.1:9/enrich");
+    const headers = calls[0].init?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer test-token");
+    expect(JSON.parse(calls[0].init?.body as string)).toEqual({ ip: "198.51.100.42" });
+  });
+
+  it("provider mode returns none on provider failure", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("boom");
+    });
+    const providerEnv = {
+      ...env,
+      ENRICHMENT_MODE: "provider",
+      ENRICHMENT_PROVIDER_URL: "http://127.0.0.1:9/enrich",
+      ENRICHMENT_PROVIDER_TOKEN: "test-token",
+    } as Env;
+    const result = await enrichCompany(providerEnv, "198.51.100.42");
+    expect(result).toEqual({ source: "none" });
+  });
+
+  it("identify stores and returns the company; the feed includes it", async () => {
+    await cacheDomain(
+      env,
+      "enrich-visitor.example.com",
+      {
+        domain: "enrich-visitor.example.com",
+        status: "online",
+        tech_count: 1,
+        estimated_monthly_spend: "$1,000 / mo",
+        scanned_at: new Date().toISOString(),
+      },
+      3600,
+    );
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL) => {
+      if (String(url).includes("dns.google")) {
+        return new Response(JSON.stringify({ Status: 0, Answer: [{ data: "web.corp.example.com." }] }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const rdnsEnv = { ...env, ENRICHMENT_MODE: "rdns" } as Env;
+    const identify = await handleApi(
+      new Request("https://example.com/api/v1/visitor/identify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.42" },
+        body: JSON.stringify({ domain: "enrich-visitor.example.com", path: "/x" }),
+      }),
+      rdnsEnv as unknown as PaymentEnv,
+      fakeCtx(),
+    );
+    expect(identify.status).toBe(200);
+    const idBody = (await identify.json()) as { company: string | null; company_source: string | null };
+    expect(idBody.company).toBe("example.com");
+    expect(idBody.company_source).toBe("rdns");
+
+    const row = (await env.DB.prepare(
+      "SELECT company, company_source FROM visitor_logs WHERE visitor_ip = ? ORDER BY id DESC LIMIT 1",
+    ).bind("198.51.100.42").first()) as { company: string | null; company_source: string | null };
+    expect(row?.company).toBe("example.com");
+    expect(row?.company_source).toBe("rdns");
+
+    const feed = await handleApi(new Request("https://example.com/api/v1/visitor/feed"), rdnsEnv as unknown as PaymentEnv, fakeCtx());
+    expect(feed.status).toBe(200);
+    const feedBody = (await feed.json()) as { data: Array<{ company: string | null; company_source: string | null }> };
+    expect(feedBody.data.some((v) => v.company === "example.com" && v.company_source === "rdns")).toBe(true);
   });
 });

@@ -74,6 +74,7 @@ import {
   type CrmProvider,
   type IntegrationsEnv,
 } from "./lib/integrations";
+import { enrichCompany } from "./lib/enrichment";
 
 type JsonObject = Record<string, unknown>;
 
@@ -886,14 +887,26 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     const domain = (body.domain as string) ?? "anonymous-visitor.com";
     const path = (body.path as string) ?? "/";
 
+    // Best-effort, never fabricated: on any failure enrichCompany degrades to
+    // { source: "none" } and identify still succeeds with no company.
+    const enrichment = await enrichCompany(env, ip);
+
     try {
       const analysis = await analyzeDomain(env, domain, false);
       const spend = analysis.estimated_monthly_spend || "$0 / mo";
-      await logVisitor(env, ip, domain, path, spend);
-      return jsonResponse(200, { success: true, identified_domain: domain, estimated_spend: spend }, VISITOR_CORS_HEADERS);
+      await logVisitor(env, ip, domain, path, spend, undefined, enrichment.company, enrichment.source);
+      return jsonResponse(
+        200,
+        { success: true, identified_domain: domain, estimated_spend: spend, company: enrichment.company ?? null, company_source: enrichment.source },
+        VISITOR_CORS_HEADERS,
+      );
     } catch (e) {
-      await logVisitor(env, ip, domain, path, "$0 / mo");
-      return jsonResponse(200, { success: true, identified_domain: domain, estimated_spend: "$0 / mo" }, VISITOR_CORS_HEADERS);
+      await logVisitor(env, ip, domain, path, "$0 / mo", undefined, enrichment.company, enrichment.source);
+      return jsonResponse(
+        200,
+        { success: true, identified_domain: domain, estimated_spend: "$0 / mo", company: enrichment.company ?? null, company_source: enrichment.source },
+        VISITOR_CORS_HEADERS,
+      );
     }
   }
 

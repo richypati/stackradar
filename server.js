@@ -56,6 +56,7 @@ const {
 } = require('./lib/auth');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('./lib/mailer');
 const { analyzeDomain } = require('./lib/prober');
+const { enrichCompany } = require('./lib/enrichment');
 const { mapAnalysisToCrmPayload, pushToCrm, credentialsError } = require('./lib/integrations');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG, toCsv } = require('./lib/seo');
 
@@ -680,14 +681,18 @@ app.post('/api/v1/visitor/identify', async (req, res) => {
   const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
   const { domain = 'anonymous-visitor.com', path = '/' } = req.body;
 
+  // Best-effort, never fabricated: on any failure enrichCompany degrades to
+  // { source: "none" } and identify still succeeds with no company.
+  const enrichment = await enrichCompany(process.env, ip);
+
   try {
     const analysis = await analyzeDomain(domain, false);
     const spend = analysis.estimated_monthly_spend || '$0 / mo';
-    logVisitor(ip, domain, path, spend);
-    res.json({ success: true, identified_domain: domain, estimated_spend: spend });
+    logVisitor(ip, domain, path, spend, undefined, enrichment.company, enrichment.source);
+    res.json({ success: true, identified_domain: domain, estimated_spend: spend, company: enrichment.company || null, company_source: enrichment.source });
   } catch (e) {
-    logVisitor(ip, domain, path, '$0 / mo');
-    res.json({ success: true, identified_domain: domain, estimated_spend: '$0 / mo' });
+    logVisitor(ip, domain, path, '$0 / mo', undefined, enrichment.company, enrichment.source);
+    res.json({ success: true, identified_domain: domain, estimated_spend: '$0 / mo', company: enrichment.company || null, company_source: enrichment.source });
   }
 });
 

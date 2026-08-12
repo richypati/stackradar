@@ -3,6 +3,9 @@ export interface Env {
   PRIVACY_RETENTION_DAYS?: string;
   EXPORT_DEST_URL?: string;
   EXPORT_TOKEN?: string;
+  ENRICHMENT_MODE?: string;
+  ENRICHMENT_PROVIDER_URL?: string;
+  ENRICHMENT_PROVIDER_TOKEN?: string;
 }
 
 declare module "cloudflare:test" {
@@ -37,6 +40,8 @@ export interface VisitorRow {
   page_path: string;
   estimated_spend: string | null;
   owner_email: string;
+  company: string | null;
+  company_source: string | null;
   created_at: string;
 }
 
@@ -616,10 +621,19 @@ export async function getSystemStats(env: Env): Promise<{ totalCached: number; t
   };
 }
 
-export async function logVisitor(env: Env, ip: string, domain: string, path: string, spend?: string, owner = "demo@stackradar.io"): Promise<void> {
+export async function logVisitor(
+  env: Env,
+  ip: string,
+  domain: string,
+  path: string,
+  spend?: string,
+  owner = "demo@stackradar.io",
+  company?: string | null,
+  companySource?: string | null,
+): Promise<void> {
   await env.DB.prepare(
-    "INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend, owner_email, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(ip, domain, path, spend ?? null, owner, new Date().toISOString()).run();
+    "INSERT INTO visitor_logs (visitor_ip, domain, page_path, estimated_spend, owner_email, company, company_source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(ip, domain, path, spend ?? null, owner, company ?? null, companySource ?? null, new Date().toISOString()).run();
 }
 
 export async function purgeOldVisitors(env: Env, retentionDays: number) {

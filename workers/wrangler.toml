@@ -24,3 +24,13 @@ MAILER_FROM = "StackRadar <no-reply@stackradar.io>"
 # Scheduled JSONL warehouse export. Keep EXPORT_DEST_URL empty to disable.
 # Set the bearer credential with: wrangler secret put EXPORT_TOKEN
 EXPORT_DEST_URL = ""
+# Visitor enrichment. ENRICHMENT_MODE=none (default) never touches the network.
+#   rdns     best-effort reverse DNS via dns.google; only reports a company when
+#            the PTR hostname clearly maps to an organization — never fabricates
+#            a company from a generic ISP hostname.
+#   provider POSTs the IP to ENRICHMENT_PROVIDER_URL with
+#            `Authorization: Bearer ENRICHMENT_PROVIDER_TOKEN` and reads
+#            {company?, domain?} from the JSON response.
+ENRICHMENT_MODE = "none"
+# ENRICHMENT_PROVIDER_URL = "https://enrich.example.com/resolve"
+# ENRICHMENT_PROVIDER_TOKEN is a secret — set with: wrangler secret put ENRICHMENT_PROVIDER_TOKEN
