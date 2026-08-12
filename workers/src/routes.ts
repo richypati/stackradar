@@ -20,6 +20,7 @@ import {
   checkRateLimit,
   getUserByEmail,
   createUser,
+  upsertUserByEmail,
   createSession,
   deleteSession,
   getUserKeys,
@@ -32,6 +33,7 @@ import {
   hashPassword,
   verifyPassword,
   newSessionToken,
+  constantTimeEqual,
   sha256Hex,
   setSessionCookie,
   clearSessionCookie,
@@ -61,6 +63,24 @@ const VISITOR_CORS_HEADERS: Record<string, string> = {
 const HOUR_MS = 60 * 60 * 1000;
 const KEY_GENERATION_RATE_MAX = 20;
 const WEBHOOK_RATE_MAX = 50;
+
+// OIDC SSO state: a single in-flight authorization (per isolate). The state is
+// minted by the login route and must be echoed back by the IdP on the callback.
+// This is deliberately single-flight and NOT multi-region durable; operators
+// that need horizontal durability should swap this for a KV-backed store.
+let oidcPendingState: string | null = null;
+
+function oidcConfigured(env: PaymentEnv): boolean {
+  return Boolean(env.OIDC_ISSUER && env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET);
+}
+
+function oidcCallbackUrl(request: Request): string {
+  return new URL("/api/v1/auth/oidc/callback", request.url).toString();
+}
+
+function oidcNotConfigured(): Response {
+  return jsonResponse(501, { error: "Not Implemented", message: "OIDC SSO is not configured." });
+}
 
 function requestIp(request: Request): string {
   // Prefer CF-Connecting-IP: Cloudflare sets it and it cannot be client-spoofed.
@@ -324,6 +344,89 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     }
     const rows = await getAuditLogs(env, sessionUser.id);
     return jsonResponse(200, { success: true, count: rows.length, data: rows });
+  }
+
+  // ----- Accounts: OIDC SSO (config-driven, see oidcConfigured) -----
+  // GET /api/v1/auth/oidc/login mints the state and sends the browser to the
+  // IdP's authorize endpoint. GET /api/v1/auth/oidc/callback exchanges the
+  // authorization code, maps the IdP claims, links-or-creates a user by email,
+  // issues a session, and redirects to /dashboard.html.
+  if (pathname === "/api/v1/auth/oidc/login") {
+    if (method !== "GET") return notFound(request);
+    if (!oidcConfigured(env)) return oidcNotConfigured();
+    const state = newSessionToken();
+    oidcPendingState = state;
+    const authorize = new URL(`${env.OIDC_ISSUER}/authorize`);
+    authorize.searchParams.set("client_id", env.OIDC_CLIENT_ID as string);
+    authorize.searchParams.set("redirect_uri", oidcCallbackUrl(request));
+    authorize.searchParams.set("response_type", "code");
+    authorize.searchParams.set("scope", "openid profile email");
+    authorize.searchParams.set("state", state);
+    return Response.redirect(authorize.toString(), 302);
+  }
+
+  if (pathname === "/api/v1/auth/oidc/callback") {
+    if (method !== "GET") return notFound(request);
+    if (!oidcConfigured(env)) return oidcNotConfigured();
+    const code = url.searchParams.get("code");
+    const state = url.searchParams.get("state");
+    if (!code || !state || !oidcPendingState || !constantTimeEqual(state, oidcPendingState)) {
+      oidcPendingState = null;
+      return jsonResponse(400, { error: "Bad Request", message: "Missing or invalid OIDC state." });
+    }
+    oidcPendingState = null;
+
+    try {
+      const tokenRes = await fetch(`${env.OIDC_ISSUER}/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: oidcCallbackUrl(request),
+          client_id: env.OIDC_CLIENT_ID as string,
+          client_secret: env.OIDC_CLIENT_SECRET as string,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!tokenRes.ok) {
+        return jsonResponse(502, { error: "OIDC Token Exchange Failed", message: `IdP returned ${tokenRes.status}` });
+      }
+      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      const accessToken = tokenJson.access_token;
+      if (!accessToken) {
+        return jsonResponse(502, { error: "OIDC Token Exchange Failed", message: "IdP returned no access_token." });
+      }
+
+      const userRes = await fetch(`${env.OIDC_ISSUER}/userinfo`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!userRes.ok) {
+        return jsonResponse(502, { error: "OIDC Userinfo Failed", message: `IdP returned ${userRes.status}` });
+      }
+      const claims = (await userRes.json()) as { email?: unknown; name?: unknown; sub?: unknown };
+      const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
+      if (!email || !email.includes("@")) {
+        return jsonResponse(502, { error: "OIDC Userinfo Failed", message: "IdP returned no valid email claim." });
+      }
+      const name = typeof claims.name === "string" && claims.name.trim().length > 0 ? claims.name.trim() : null;
+
+      const user = await upsertUserByEmail(env, email, name ?? undefined);
+      const token = newSessionToken();
+      await createUserSession(env, token, user.id);
+      await appendAuditLog(env, { userId: user.id, email: user.email, action: "auth.oidc" });
+      // Build the 302 manually: Response.redirect() returns immutable headers
+      // and setSessionCookie needs to set Set-Cookie.
+      const res = new Response(null, {
+        status: 302,
+        headers: { Location: new URL("/dashboard.html", request.url).toString() },
+      });
+      setSessionCookie(res, token);
+      return res;
+    } catch (err) {
+      return jsonResponse(500, { error: "OIDC Callback Failed", message: errMessage(err) });
+    }
   }
 
   if (pathname === "/api/v1/analyze") {

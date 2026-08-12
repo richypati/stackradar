@@ -106,6 +106,21 @@ export async function getUserByEmail(env: Env, email: string): Promise<UserRecor
   return row;
 }
 
+// Password hash used for SSO-created users who have no password. It is not in
+// any format `verifyPassword` accepts, so password login always fails for them.
+export const SSO_NO_PASSWORD_HASH = "sso:no-password";
+
+/**
+ * Link-or-create a user by email (OIDC SSO). When the email already exists the
+ * existing account is returned unchanged (linked); otherwise a new account is
+ * created with an inert password hash so it can only be signed in via SSO.
+ */
+export async function upsertUserByEmail(env: Env, email: string, name?: string): Promise<UserRecord> {
+  const existing = await getUserByEmail(env, email);
+  if (existing) return existing;
+  return createUser(env, email, SSO_NO_PASSWORD_HASH, name);
+}
+
 export async function createSession(env: Env, tokenHash: string, userId: number, expiresAt: string): Promise<void> {
   await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
     .bind(tokenHash, userId, expiresAt)

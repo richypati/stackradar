@@ -498,6 +498,24 @@ erDiagram
 | POST | `/api/webhooks/checkout` | none | Payment webhook (Stripe or LemonSqueezy) → provision key + activation notice |
 | GET | `/api/v1/system/stats` | none | Cache/key/request/latency stats |
 | GET | `/api/v1/system/usage` · `/requests` · `/latency` · `/webhooks` | none | Admin dashboard data *(Worker only)* |
+| GET | `/api/v1/auth/oidc/login` | none | Start OIDC SSO: mints a state, 302 → IdP `/authorize` *(enabled when `OIDC_ISSUER`/`OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET` are set, else 501)* |
+| GET | `/api/v1/auth/oidc/callback` | none | OIDC authorization-code callback: exchange code → userinfo → link-or-create user by email → session → 302 `/dashboard.html` |
+
+### 8.1 Single Sign-On (OIDC)
+
+SSO is config-driven and off by default: setting all of `OIDC_ISSUER`,
+`OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET` enables
+`/api/v1/auth/oidc/login` + `/api/v1/auth/oidc/callback` (otherwise both
+return 501). The callback requires a `state` parameter that must match the
+single in-flight value minted by the login route (constant-time compare); this
+is deliberately single-flight per isolate/process and is **not** multi-region
+durable — a deployment with multiple replicas should back the state with KV or
+another shared store before relying on it at scale.
+
+SAML support is a **v2** path, planned as a SAML-to-OIDC bridge: an upstream
+SAML IdP is fronted by an OIDC adapter (e.g. a broker that terminates SAML and
+speaks the same `authorization_code` flow this callback implements), so the
+callback logic is reused unchanged.
 
 ---
 

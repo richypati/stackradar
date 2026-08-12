@@ -710,6 +710,138 @@ async function testAuditLog() {
 }
 
 // ------------------------------------------------------------------
+// 8e. OIDC SSO (unconfigured server)
+// ------------------------------------------------------------------
+async function testOidcUnconfigured() {
+  console.log('\n▶ 8e. OIDC SSO unconfigured (/api/v1/auth/oidc)');
+  await test('callback returns 501 when OIDC envs are unset', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/auth/oidc/callback?code=c&state=s`);
+    assert.ok([404, 501].includes(res.status), `unconfigured callback should be 404/501 (got ${res.status})`);
+  });
+  await test('login returns 501 when OIDC envs are unset', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/auth/oidc/login`);
+    assert.ok([404, 501].includes(res.status), `unconfigured login should be 404/501 (got ${res.status})`);
+  });
+}
+
+// ------------------------------------------------------------------
+// 8f. OIDC SSO end-to-end through a local fake IdP
+// ------------------------------------------------------------------
+function startFakeIdp(claims) {
+  const http = require('http');
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, `http://127.0.0.1`);
+    if (url.pathname === '/token') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ access_token: 'fake_access_token' }));
+      });
+      return;
+    }
+    if (url.pathname === '/userinfo') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(claims));
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({
+        port: server.address().port,
+        close: () => new Promise((r) => server.close(r)),
+      });
+    });
+  });
+}
+
+async function testOidc() {
+  console.log('\n▶ 8f. OIDC SSO end-to-end (/api/v1/auth/oidc)');
+  const idp = await startFakeIdp({ email: 'sso-e2e@corp.io', name: 'SSO E2E', sub: 'sub_e2e' });
+  const issuer = `http://127.0.0.1:${idp.port}`;
+
+  await stopServer();
+  await startServer({
+    OIDC_ISSUER: issuer,
+    OIDC_CLIENT_ID: 'test-client',
+    OIDC_CLIENT_SECRET: 'test-secret'
+  });
+  try {
+    await test('login initiates SSO by redirecting to the IdP with a state param', async () => {
+      const res = await fetch(`${BASE_URL}/api/v1/auth/oidc/login`, { redirect: 'manual' });
+      assert.strictEqual(res.status, 302);
+      const location = res.headers.get('location');
+      assert.ok(location && location.startsWith(`${issuer}/authorize`), `login should redirect to the IdP authorize URL (got ${location})`);
+      const state = new URL(location).searchParams.get('state');
+      assert.ok(state && state.length >= 20, 'authorize URL should carry a random state');
+    });
+
+    await test('callback with missing code/state returns 400', async () => {
+      const missing = await fetch(`${BASE_URL}/api/v1/auth/oidc/callback`, { redirect: 'manual' });
+      assert.strictEqual(missing.status, 400);
+      const noState = await fetch(`${BASE_URL}/api/v1/auth/oidc/callback?code=abc`, { redirect: 'manual' });
+      assert.strictEqual(noState.status, 400);
+      const wrong = await fetch(`${BASE_URL}/api/v1/auth/oidc/callback?code=abc&state=nope`, { redirect: 'manual' });
+      assert.strictEqual(wrong.status, 400);
+    });
+
+    await test('full flow creates a user, sets a session, and redirects to /dashboard.html', async () => {
+      const login = await fetch(`${BASE_URL}/api/v1/auth/oidc/login`, { redirect: 'manual' });
+      const state = new URL(login.headers.get('location')).searchParams.get('state');
+      const cb = await fetch(`${BASE_URL}/api/v1/auth/oidc/callback?code=fake_code&state=${state}`, { redirect: 'manual' });
+      assert.strictEqual(cb.status, 302);
+      assert.ok(cb.headers.get('location').endsWith('/dashboard.html'), `should redirect to /dashboard.html (got ${cb.headers.get('location')})`);
+      const cookie = cb.headers.get('set-cookie');
+      assert.ok(cookie && cookie.includes('sr_session='), 'callback should set the sr_session cookie');
+
+      const conn = new Database(TEST_DB);
+      const user = conn.prepare('SELECT * FROM users WHERE email = ?').get('sso-e2e@corp.io');
+      conn.close();
+      assert.ok(user, 'the SSO user should exist in the DB');
+      assert.strictEqual(user.name, 'SSO E2E');
+    });
+
+    await test('existing email links to the existing account (no duplicate user)', async () => {
+      // Restart the fake IdP scoped to the linking email, then pre-create an
+      // account with the same email the IdP will claim. (stopServer() wipes the
+      // test DB, so the existing user must be seeded after the restart.)
+      const idp2 = await startFakeIdp({ email: 'sso-link@corp.io', name: 'SSO Linked', sub: 'sub_link' });
+      const issuer2 = `http://127.0.0.1:${idp2.port}`;
+      await stopServer();
+      await startServer({ OIDC_ISSUER: issuer2, OIDC_CLIENT_ID: 'test-client', OIDC_CLIENT_SECRET: 'test-secret' });
+      try {
+        const conn = new Database(TEST_DB);
+        conn.prepare("INSERT INTO users (email, password_hash, name) VALUES (?, ?, ?)")
+          .run('sso-link@corp.io', 'scrypt:0$0$0', 'Pre Existing');
+        conn.close();
+
+        const login = await fetch(`${BASE_URL}/api/v1/auth/oidc/login`, { redirect: 'manual' });
+        const state = new URL(login.headers.get('location')).searchParams.get('state');
+        const cb = await fetch(`${BASE_URL}/api/v1/auth/oidc/callback?code=fake_code&state=${state}`, { redirect: 'manual' });
+        assert.strictEqual(cb.status, 302);
+        assert.ok(cb.headers.get('set-cookie').includes('sr_session='), 'linked login should still set a session');
+
+        const conn2 = new Database(TEST_DB);
+        const count = conn2.prepare('SELECT COUNT(*) as c FROM users WHERE email = ?').get('sso-link@corp.io').c;
+        const user = conn2.prepare('SELECT * FROM users WHERE email = ?').get('sso-link@corp.io');
+        conn2.close();
+        assert.strictEqual(count, 1, 'SSO should not create a duplicate user row');
+        assert.strictEqual(user.name, 'Pre Existing', 'existing account should be linked as-is');
+      } finally {
+        await idp2.close();
+      }
+    });
+  } finally {
+    await idp.close();
+    await stopServer();
+    await startServer();
+  }
+}
+
+// ------------------------------------------------------------------
 // 9. SVG badge
 // ------------------------------------------------------------------
 async function testBadge() {
@@ -1075,6 +1207,8 @@ async function main() {
     await testAuth();
     await testKeyOwnership();
     await testAuditLog();
+    await testOidcUnconfigured();
+    await testOidc();
     await testAlerts();
     await testBadge();
     await testWebhookTrigger();

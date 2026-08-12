@@ -41,6 +41,11 @@ export interface PaymentEnv extends Env {
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET?: string;
   LS_WEBHOOK_SECRET?: string;
+  // OIDC SSO. When all three are set, /api/v1/auth/oidc/* is enabled; when
+  // unset those routes return 501 (no behavior change).
+  OIDC_ISSUER?: string;
+  OIDC_CLIENT_ID?: string;
+  OIDC_CLIENT_SECRET?: string;
 }
 
 /**

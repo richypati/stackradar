@@ -24,6 +24,7 @@ const {
   getTrackedDomains,
   getUserByEmail,
   createUser,
+  upsertUserByEmail,
   deleteSession,
   appendAuditLog,
   getAuditLogs
@@ -34,7 +35,9 @@ const {
   setSessionCookie,
   clearSessionCookie,
   getSessionUser,
-  newUserSession
+  newUserSession,
+  newSessionToken,
+  constantTimeEqual
 } = require('./lib/auth');
 const { analyzeDomain } = require('./lib/prober');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG } = require('./lib/seo');
@@ -204,6 +207,100 @@ app.get('/api/v1/auth/audit', (req, res) => {
   }
   const rows = getAuditLogs(sessionUser.id, 50);
   return res.json({ success: true, count: rows.length, data: rows });
+});
+
+// ----------------------------------------------------
+// ACCOUNTS: OIDC SSO (config-driven)
+// ----------------------------------------------------
+// OIDC SSO state: a single in-flight authorization (per process). The state is
+// minted by the login route and must be echoed back by the IdP on the callback.
+// This is deliberately single-flight and NOT multi-region durable; operators
+// that need horizontal durability should swap this for a shared store.
+let oidcPendingState = null;
+
+function oidcConfigured() {
+  return Boolean(process.env.OIDC_ISSUER && process.env.OIDC_CLIENT_ID && process.env.OIDC_CLIENT_SECRET);
+}
+
+function oidcCallbackUrl(req) {
+  return `${req.protocol}://${req.get('host')}/api/v1/auth/oidc/callback`;
+}
+
+// GET /api/v1/auth/oidc/login mints the state and sends the browser to the
+// IdP's authorize endpoint.
+app.get('/api/v1/auth/oidc/login', (req, res) => {
+  if (!oidcConfigured()) {
+    return res.status(501).json({ error: 'Not Implemented', message: 'OIDC SSO is not configured.' });
+  }
+  const state = newSessionToken();
+  oidcPendingState = state;
+  const authorize = new URL(`${process.env.OIDC_ISSUER}/authorize`);
+  authorize.searchParams.set('client_id', process.env.OIDC_CLIENT_ID);
+  authorize.searchParams.set('redirect_uri', oidcCallbackUrl(req));
+  authorize.searchParams.set('response_type', 'code');
+  authorize.searchParams.set('scope', 'openid profile email');
+  authorize.searchParams.set('state', state);
+  return res.redirect(authorize.toString());
+});
+
+// GET /api/v1/auth/oidc/callback exchanges the authorization code, maps the IdP
+// claims, links-or-creates a user by email, issues a session, and redirects to
+// /dashboard.html.
+app.get('/api/v1/auth/oidc/callback', async (req, res) => {
+  if (!oidcConfigured()) {
+    return res.status(501).json({ error: 'Not Implemented', message: 'OIDC SSO is not configured.' });
+  }
+  const { code, state } = req.query;
+  if (!code || !state || !oidcPendingState || !constantTimeEqual(String(state), oidcPendingState)) {
+    oidcPendingState = null;
+    return res.status(400).json({ error: 'Bad Request', message: 'Missing or invalid OIDC state.' });
+  }
+  oidcPendingState = null;
+
+  try {
+    const tokenRes = await fetch(`${process.env.OIDC_ISSUER}/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: String(code),
+        redirect_uri: oidcCallbackUrl(req),
+        client_id: process.env.OIDC_CLIENT_ID,
+        client_secret: process.env.OIDC_CLIENT_SECRET
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!tokenRes.ok) {
+      return res.status(502).json({ error: 'OIDC Token Exchange Failed', message: `IdP returned ${tokenRes.status}` });
+    }
+    const tokenJson = await tokenRes.json();
+    const accessToken = tokenJson.access_token;
+    if (!accessToken) {
+      return res.status(502).json({ error: 'OIDC Token Exchange Failed', message: 'IdP returned no access_token.' });
+    }
+
+    const userRes = await fetch(`${process.env.OIDC_ISSUER}/userinfo`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!userRes.ok) {
+      return res.status(502).json({ error: 'OIDC Userinfo Failed', message: `IdP returned ${userRes.status}` });
+    }
+    const claims = await userRes.json();
+    const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
+    if (!email || !email.includes('@')) {
+      return res.status(502).json({ error: 'OIDC Userinfo Failed', message: 'IdP returned no valid email claim.' });
+    }
+    const name = typeof claims.name === 'string' && claims.name.trim().length > 0 ? claims.name.trim() : null;
+
+    const user = upsertUserByEmail(email, name || undefined);
+    const token = newUserSession(user.id);
+    appendAuditLog({ userId: user.id, email: user.email, action: 'auth.oidc' });
+    setSessionCookie(res, token);
+    return res.redirect('/dashboard.html');
+  } catch (err) {
+    return res.status(500).json({ error: 'OIDC Callback Failed', message: err.message });
+  }
 });
 
 // ----------------------------------------------------
