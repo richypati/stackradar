@@ -338,11 +338,50 @@ assert(!snippet.includes('hopeful-chandrasekhar.vercel.app'), 4, 'embed snippet 
 
 - [ ] **Step 2: Run to verify it fails** (element `#radar-embed-code` does not exist yet)
 
-- [ ] **Step 3: Implement** — in both `radar.html` copies add `id="radar-embed-code"` to the embed `<pre>`, a `<label>` with a consent checkbox defaulting to OFF, and a small inline script that toggles `data-stackradar-consent="true"` on/off in the snippet; in both `radar.js` copies read `document.currentScript?.dataset.stackradarConsent === "true"` before POSTing, and make the endpoint host-relative (`/api/v1/visitor/identify`).
+- [ ] **Step 3: Implement** — in both `radar.html` copies add `id="radar-embed-code"` to the embed `<pre>`, a `<label>` with a consent checkbox defaulting to OFF, and a small inline script that toggles `data-stackradar-consent="true"` on/off in the snippet; in both `radar.js` copies read `document.currentScript?.dataset.stackradarConsent === "true"` before POSTing, and keep the endpoint at the **absolute production URL** `https://stackradar.stackradarapp.workers.dev/api/v1/visitor/identify` (Task 0.4 ruling — do NOT revert to host-relative).
 
 - [ ] **Step 4: Run** `node scripts/full_e2e_suite.js`, `diff -rq public workers/public` — PASS
 
 - [ ] **Step 5: Commit** — `git commit -m "feat(radar): opt-in consent for visitor identification"`
+
+### Task 0.7: Allow cross-origin visitor identification (CORS on the Worker)
+
+> Added during execution: the third-party embed in Tasks 0.4/0.6 POSTs cross-origin to `https://stackradar.stackradarapp.workers.dev/api/v1/visitor/identify`, but the Worker sets no CORS headers and has no OPTIONS/preflight handler — browsers block the request. The Express build already uses `cors()` (open), so this is Worker-only.
+
+**Files:**
+- Modify: `workers/src/routes.ts` (handle `OPTIONS` preflight; add `Access-Control-Allow-Origin` + related headers to the visitor identify/feed responses)
+- Test: `workers/test/dashboard.test.ts` (or a new `workers/test/cors.test.ts`)
+
+**Interfaces:**
+- Produces: `OPTIONS /api/v1/visitor/identify` → 204 with `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: POST, GET, OPTIONS`, `Access-Control-Allow-Headers: Content-Type`; all `/api/v1/visitor/*` responses include `Access-Control-Allow-Origin: *`.
+
+- [ ] **Step 1: Write the failing test**
+
+```ts
+// workers/test/cors.test.ts
+test("visitor identify allows cross-origin POSTs", async () => {
+  const preflight = await SELF.fetch("https://stackradar.stackradarapp.workers.dev/api/v1/visitor/identify", {
+    method: "OPTIONS",
+    headers: { Origin: "https://customer.example.com", "Access-Control-Request-Method": "POST" },
+  });
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+  const post = await SELF.fetch("https://stackradar.stackradarapp.workers.dev/api/v1/visitor/identify", {
+    method: "POST",
+    headers: { Origin: "https://customer.example.com", "Content-Type": "application/json" },
+    body: JSON.stringify({ domain: "customer.example.com" }),
+  });
+  expect(post.headers.get("access-control-allow-origin")).toBe("*");
+});
+```
+
+- [ ] **Step 2: Run to verify it fails** — `npx vitest run test/cors.test.ts` (preflight returns 404 today)
+
+- [ ] **Step 3: Implement** — in `workers/src/routes.ts`, before the route table, short-circuit `OPTIONS` for `/api/v1/visitor/identify` and `/api/v1/visitor/feed` with a 204 preflight response; add `Access-Control-Allow-Origin: *` to the identify/feed response headers.
+
+- [ ] **Step 4: Run to verify it passes** — `npx vitest run`, `npm test`
+
+- [ ] **Step 5: Commit** — `git commit -m "fix(worker): CORS for cross-origin visitor identification"`
 
 ---
 
