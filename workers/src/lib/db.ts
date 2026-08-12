@@ -178,6 +178,42 @@ export async function setUserEmailVerified(env: Env, userId: number): Promise<vo
   await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").bind(userId).run();
 }
 
+// ---- Password reset (Task B3) ----
+
+export interface PasswordResetRow {
+  id: number;
+  user_id: number;
+  token_hash: string;
+  expires_at: string;
+}
+
+/** Persist a password-reset token. Only the SHA-256 hash is ever stored. */
+export async function storePasswordResetToken(env: Env, userId: number, tokenHash: string, expiresAt: string): Promise<void> {
+  await env.DB.prepare(
+    "INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)"
+  ).bind(userId, tokenHash, expiresAt).run();
+}
+
+export async function getPasswordResetRow(env: Env, tokenHash: string): Promise<PasswordResetRow | null> {
+  const row = (await env.DB.prepare("SELECT * FROM password_resets WHERE token_hash = ?")
+    .bind(tokenHash)
+    .first()) as PasswordResetRow | null;
+  return row;
+}
+
+export async function deletePasswordResetRow(env: Env, id: number): Promise<void> {
+  await env.DB.prepare("DELETE FROM password_resets WHERE id = ?").bind(id).run();
+}
+
+/** Revoke every session for a user (all devices must re-authenticate). */
+export async function deleteUserSessions(env: Env, userId: number): Promise<void> {
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId).run();
+}
+
+export async function setUserPassword(env: Env, userId: number, passwordHash: string): Promise<void> {
+  await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(passwordHash, userId).run();
+}
+
 export interface AuditLogEntry {
   userId?: number | null;
   email?: string | null;

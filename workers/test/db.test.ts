@@ -85,6 +85,12 @@ function extractVerifyToken(logged: string[]): string {
   return token!;
 }
 
+function extractResetToken(logged: string[]): string {
+  const token = logged.map((l) => l.match(/\/reset\?token=([0-9a-f]{64})/)?.[1]).find(Boolean);
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+  return token!;
+}
+
 describe("db", () => {
   it("creates and retrieves an API key", async () => {
     const key = await createApiKey(env, "test@stackradar.io", "free");
@@ -375,6 +381,126 @@ describe("email verification (B2)", () => {
 
     const fresh = await createUser(env, `fresh-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "F");
     expect(fresh.email_verified).toBe(0);
+  });
+});
+
+describe("password reset (B3)", () => {
+  const BASE = "https://stackradar.stackradarapp.workers.dev";
+
+  function post(path: string, body: unknown) {
+    return SELF.fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("forgot mints a hashed reset token, emails the link, and never returns it", async () => {
+    const email = `forgot-${Date.now()}@test.io`;
+    const signup = await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "FR" });
+    expect(signup.status).toBe(201);
+    await verifyAccount(email);
+
+    await withCapturedConsole(async (logged) => {
+      const res = await post("/api/v1/auth/forgot", { email });
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as Record<string, unknown>;
+      expect(json.success).toBe(true);
+      expect(JSON.stringify(json)).not.toContain("reset?token=");
+
+      expect(logged.some((l) => l.includes("Reset your password") && l.includes(email))).toBe(true);
+      const token = extractResetToken(logged);
+
+      const row = (await env.DB.prepare(
+        "SELECT token_hash FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE u.email = ?"
+      ).bind(email).first()) as { token_hash: string } | null;
+      expect(row).not.toBeNull();
+      expect(row!.token_hash).toBe(await sha256Hex(token));
+      expect(row!.token_hash).not.toBe(token);
+    });
+  });
+
+  it("forgot returns 200 for an unknown email (no account enumeration)", async () => {
+    const res = await post("/api/v1/auth/forgot", { email: "nobody@unknown.io" });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { success: boolean }).success).toBe(true);
+  });
+
+  it("forgot does not email or mint a token for an unverified account", async () => {
+    const email = `unverified-${Date.now()}@test.io`;
+    await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "UV" });
+
+    await withCapturedConsole(async (logged) => {
+      const res = await post("/api/v1/auth/forgot", { email });
+      expect(res.status).toBe(200);
+      expect(logged.some((l) => l.includes("Reset your password") && l.includes(email))).toBe(false);
+
+      const count = (await env.DB.prepare(
+        "SELECT COUNT(*) as count FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE u.email = ?"
+      ).bind(email).first()) as { count: number };
+      expect(count.count).toBe(0);
+    });
+  });
+
+  it("reset with a valid token changes the password and revokes all sessions", async () => {
+    const email = `reset-flow-${Date.now()}@test.io`;
+    const signup = await post("/api/v1/auth/signup", { email, password: "pw-12345678", name: "RF" });
+    expect(signup.status).toBe(201);
+    const cookie = signup.headers.get("set-cookie")!.split(";")[0];
+    await verifyAccount(email);
+
+    let token = "";
+    await withCapturedConsole(async (logged) => {
+      const res = await post("/api/v1/auth/forgot", { email });
+      expect(res.status).toBe(200);
+      token = extractResetToken(logged);
+    });
+
+    // The pre-reset session works before the reset.
+    const before = await SELF.fetch(`${BASE}/api/v1/auth/me`, { headers: { cookie } });
+    expect(before.status).toBe(200);
+
+    const res = await post("/api/v1/auth/reset", { token, password: "brand-new-pass-42" });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { success: boolean }).success).toBe(true);
+
+    // Old password no longer works; new password does.
+    const oldLogin = await post("/api/v1/auth/login", { email, password: "pw-12345678" });
+    expect(oldLogin.status).toBe(401);
+    const newLogin = await post("/api/v1/auth/login", { email, password: "brand-new-pass-42" });
+    expect(newLogin.status).toBe(200);
+
+    // All sessions were revoked: the pre-reset cookie is dead.
+    const after = await SELF.fetch(`${BASE}/api/v1/auth/me`, { headers: { cookie } });
+    expect(after.status).toBe(401);
+  });
+
+  it("reset with an invalid token returns 400", async () => {
+    const res = await post("/api/v1/auth/reset", { token: "ab".repeat(32), password: "pw-12345678" });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("Invalid Token");
+  });
+
+  it("reset with an expired token returns 400", async () => {
+    const user = await createUser(env, `reset-expired-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "RE");
+    const token = "ee".repeat(32);
+    await env.DB.prepare("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)")
+      .bind(user.id, await sha256Hex(token), new Date(Date.now() - 60_000).toISOString())
+      .run();
+    const res = await post("/api/v1/auth/reset", { token, password: "pw-12345678" });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("Expired Token");
+  });
+
+  it("reset with a short password returns 400", async () => {
+    const user = await createUser(env, `reset-short-${Date.now()}@test.io`, "pbkdf2:100000$salt$hash", "RS");
+    const token = "dd".repeat(32);
+    await env.DB.prepare("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)")
+      .bind(user.id, await sha256Hex(token), new Date(Date.now() + 60_000).toISOString())
+      .run();
+    const res = await post("/api/v1/auth/reset", { token, password: "short" });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("Bad Request");
   });
 });
 

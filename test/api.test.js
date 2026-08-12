@@ -124,6 +124,17 @@ async function verifyAccount(recipient) {
   assert.strictEqual(json.success, true);
 }
 
+// Password reset (Task B3): the raw reset token is delivered through the console
+// mailer log, never through the API. Extract it from the captured server stdout.
+function resetTokenFor(recipient) {
+  const idx = serverStdout.lastIndexOf(`To: ${recipient}`);
+  assert.ok(idx !== -1, `a reset email for ${recipient} should be logged by the console mailer`);
+  const after = serverStdout.slice(idx);
+  const m = after.match(/\/reset\?token=([0-9a-f]{64})/);
+  assert.ok(m, `the reset email for ${recipient} should carry a 64-hex token link`);
+  return m[1];
+}
+
 async function provisionKey(tier = 'free') {
   const res = await jpost('/api/v1/keys/generate', { email: `api_${Date.now()}@test.io`, tier });
   const json = await res.json();
@@ -699,6 +710,127 @@ async function testAuth() {
   await test('rejects signup with a short password (400)', async () => {
     const res = await jpost('/api/v1/auth/signup', { email: `short_${Date.now()}@test.io`, password: 'short' });
     assert.strictEqual(res.status, 400);
+  });
+}
+
+// ------------------------------------------------------------------
+// 8d. Password reset (/api/v1/auth/forgot + /reset)
+// ------------------------------------------------------------------
+async function testPasswordReset() {
+  console.log('\n▶ 8d. Password reset (/api/v1/auth/forgot + /reset)');
+  const password = 'pw-12345678';
+
+  async function signupVerified(email) {
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'Reset Tester' });
+    assert.strictEqual(signup.status, 201);
+    const cookie = signup.headers.get('set-cookie');
+    assert.ok(cookie && cookie.includes('sr_session='), 'signup should set a session cookie');
+    await verifyAccount(email);
+    return cookie;
+  }
+
+  await test('forgot emails a reset link for a verified account and stores only the hash', async () => {
+    const email = `forgot_${Date.now()}@test.io`;
+    await signupVerified(email);
+    const res = await jpost('/api/v1/auth/forgot', { email });
+    assert.strictEqual(res.status, 200, 'forgot should always return 200');
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+    assert.ok(!JSON.stringify(json).includes('reset?token='), 'the raw token must never appear in a response');
+
+    const token = resetTokenFor(email);
+    const conn = new Database(TEST_DB);
+    const row = conn.prepare('SELECT token_hash FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE u.email = ?').get(email);
+    conn.close();
+    assert.ok(row, 'a password reset row should be persisted');
+    assert.strictEqual(row.token_hash, crypto.createHash('sha256').update(token).digest('hex'), 'only the SHA-256 hash is stored at rest');
+    assert.notStrictEqual(row.token_hash, token, 'the raw token must never be stored');
+  });
+
+  await test('forgot returns 200 for an unknown email (no account enumeration)', async () => {
+    const res = await jpost('/api/v1/auth/forgot', { email: 'nobody_unknown@nowhere.io' });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+  });
+
+  await test('forgot returns 200 but sends nothing for an unverified account', async () => {
+    const email = `unverified_${Date.now()}@test.io`;
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'Unverified' });
+    assert.strictEqual(signup.status, 201);
+    const before = serverStdout.length;
+    const res = await jpost('/api/v1/auth/forgot', { email });
+    assert.strictEqual(res.status, 200);
+    assert.ok(!serverStdout.slice(before).includes(`To: ${email}`), 'no reset email should be sent for an unverified account');
+  });
+
+  await test('reset with the emailed token changes the password and revokes sessions', async () => {
+    const email = `reset_${Date.now()}@test.io`;
+    const oldCookie = await signupVerified(email);
+    await jpost('/api/v1/auth/forgot', { email });
+    const token = resetTokenFor(email);
+
+    // Pre-reset session is live.
+    const before = await fetch(`${BASE_URL}/api/v1/auth/me`, { headers: { cookie: oldCookie } });
+    assert.strictEqual(before.status, 200);
+
+    const res = await jpost('/api/v1/auth/reset', { token, password: 'brand-new-pass-42' });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+
+    // Old password fails, new one works.
+    const oldLogin = await jpost('/api/v1/auth/login', { email, password });
+    assert.strictEqual(oldLogin.status, 401, 'the old password must no longer work');
+    const newLogin = await jpost('/api/v1/auth/login', { email, password: 'brand-new-pass-42' });
+    assert.strictEqual(newLogin.status, 200, 'the new password should work');
+
+    // Every session for the user was revoked, including the signup session.
+    const after = await fetch(`${BASE_URL}/api/v1/auth/me`, { headers: { cookie: oldCookie } });
+    assert.strictEqual(after.status, 401, 'sessions must be revoked after a password reset');
+
+    // The reset token is single-use: replaying it fails.
+    const replay = await jpost('/api/v1/auth/reset', { token, password: 'another-pass-123' });
+    assert.strictEqual(replay.status, 400, 'a consumed reset token must not be reusable');
+  });
+
+  await test('reset with an invalid token returns 400', async () => {
+    const res = await jpost('/api/v1/auth/reset', { token: 'f'.repeat(64), password: 'pw-12345678' });
+    assert.strictEqual(res.status, 400);
+    const json = await res.json();
+    assert.strictEqual(json.error, 'Invalid Token');
+  });
+
+  await test('reset with an expired token returns 400', async () => {
+    const email = `expired_reset_${Date.now()}@test.io`;
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'Expired' });
+    assert.strictEqual(signup.status, 201);
+    const conn = new Database(TEST_DB);
+    const userRow = conn.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    const expiredToken = 'f'.repeat(64);
+    conn.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
+      .run(userRow.id, crypto.createHash('sha256').update(expiredToken).digest('hex'), new Date(Date.now() - 60000).toISOString());
+    conn.close();
+    const res = await jpost('/api/v1/auth/reset', { token: expiredToken, password: 'pw-12345678' });
+    assert.strictEqual(res.status, 400);
+    const json = await res.json();
+    assert.strictEqual(json.error, 'Expired Token');
+  });
+
+  await test('reset with a short password returns 400', async () => {
+    const email = `short_reset_${Date.now()}@test.io`;
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'Short' });
+    assert.strictEqual(signup.status, 201);
+    const conn = new Database(TEST_DB);
+    const userRow = conn.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    const token = 'd'.repeat(64);
+    conn.prepare('INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
+      .run(userRow.id, crypto.createHash('sha256').update(token).digest('hex'), new Date(Date.now() + 60000).toISOString());
+    conn.close();
+    const res = await jpost('/api/v1/auth/reset', { token, password: 'short' });
+    assert.strictEqual(res.status, 400);
+    const json = await res.json();
+    assert.strictEqual(json.error, 'Bad Request');
   });
 }
 
@@ -1721,6 +1853,7 @@ async function main() {
     await testVisitors();
     await testAuth();
     await testKeyOwnership();
+    await testPasswordReset();
     await testAuditLog();
     await testOidcUnconfigured();
     await testOidc();

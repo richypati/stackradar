@@ -770,6 +770,56 @@ async function testBootstrapBackfill() {
 }
 
 // ------------------------------------------------------------------
+// Password reset (Task B3): createPasswordResetToken / resetPassword
+// ------------------------------------------------------------------
+async function testPasswordResetHelpers() {
+  console.log('\n▶ lib/db.js + lib/auth.js: password reset helpers');
+
+  await test('createPasswordResetToken mints a 64-hex token, stores only the hash, 1h expiry', () => {
+    const user = db.createUser(`pr_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'PR');
+    const result = auth.createPasswordResetToken(user.id);
+    assert.match(result.token, /^[0-9a-f]{64}$/, 'token should be 32 bytes of hex');
+    assert.strictEqual(result.tokenHash, auth.sha256Hex(result.token), 'tokenHash should be the SHA-256 of the token');
+    assert.ok(new Date(result.expiresAt) > new Date(), 'expiry should be in the future');
+    assert.ok(new Date(result.expiresAt) <= new Date(Date.now() + 61 * 60 * 1000), 'expiry should be ~1 hour (not 24h)');
+
+    const row = db.db.prepare('SELECT token_hash, expires_at FROM password_resets WHERE user_id = ?').get(user.id);
+    assert.ok(row, 'a password reset row should be persisted');
+    assert.strictEqual(row.token_hash, result.tokenHash, 'only the hash is stored at rest');
+    assert.notStrictEqual(row.token_hash, result.token, 'the raw token must never be stored');
+    assert.strictEqual(row.expires_at, result.expiresAt, 'the stored expiry should match');
+  });
+
+  await test('resetPassword returns ok, changes the password, revokes sessions, deletes the token', () => {
+    const user = db.createUser(`pr_ok_${Date.now()}@test.io`, auth.hashPassword('old-pass-123'), 'PR');
+    db.setUserEmailVerified(user.id);
+    const firstSession = db.createSession(auth.sha256Hex('session-one'), user.id, auth.sessionExpiryDate());
+    const secondSession = db.createSession(auth.sha256Hex('session-two'), user.id, auth.sessionExpiryDate());
+    const { token } = auth.createPasswordResetToken(user.id);
+
+    assert.strictEqual(db.db.prepare('SELECT COUNT(*) as c FROM sessions WHERE user_id = ?').get(user.id).c, 2, 'two sessions should exist before the reset');
+
+    assert.strictEqual(auth.resetPassword(token, 'new-pass-456'), 'ok');
+    assert.strictEqual(auth.verifyPassword('old-pass-123', db.getUserByEmail(user.email).password_hash), false, 'the old password must no longer verify');
+    assert.strictEqual(auth.verifyPassword('new-pass-456', db.getUserByEmail(user.email).password_hash), true, 'the new password must verify');
+
+    assert.strictEqual(db.db.prepare('SELECT COUNT(*) as c FROM sessions WHERE user_id = ?').get(user.id).c, 0, 'all sessions should be revoked');
+    assert.strictEqual(db.db.prepare('SELECT COUNT(*) as c FROM password_resets WHERE user_id = ?').get(user.id).c, 0, 'the token row should be deleted');
+    assert.ok(firstSession && secondSession, 'sessions were created');
+  });
+
+  await test('resetPassword rejects an unknown token and an expired token', () => {
+    const user = db.createUser(`pr_bad_${Date.now()}@test.io`, 'scrypt:16384$salt$hash', 'PR');
+    assert.strictEqual(auth.resetPassword('deadbeef'.repeat(8), 'new-pass-456'), 'invalid', 'an unknown token is invalid');
+    assert.ok(!db.getUserByEmail(user.email).password_hash.startsWith('new-pass-456'));
+
+    const { token, tokenHash } = auth.createPasswordResetToken(user.id);
+    db.db.prepare('UPDATE password_resets SET expires_at = ? WHERE token_hash = ?').run(new Date(Date.now() - 60000).toISOString(), tokenHash);
+    assert.strictEqual(auth.resetPassword(token, 'new-pass-456'), 'expired', 'an expired token is reported as expired');
+  });
+}
+
+// ------------------------------------------------------------------
 async function main() {
   console.log('=======================================================');
   console.log('🧪 StackRadar Library Unit Test Suite');
@@ -785,6 +835,7 @@ async function main() {
   await testMailer();
   await testEmailVerification();
   await testBootstrapBackfill();
+  await testPasswordResetHelpers();
 
   console.log('\n=======================================================');
   console.log('📊 FINAL SUMMARY');

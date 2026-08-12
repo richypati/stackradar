@@ -42,9 +42,11 @@ const {
   newUserSession,
   newSessionToken,
   createVerificationToken,
+  createPasswordResetToken,
+  resetPassword,
   constantTimeEqual
 } = require('./lib/auth');
-const { sendVerificationEmail } = require('./lib/mailer');
+const { sendVerificationEmail, sendPasswordResetEmail } = require('./lib/mailer');
 const { analyzeDomain } = require('./lib/prober');
 const { mapAnalysisToCrmPayload, pushToCrm, credentialsError } = require('./lib/integrations');
 const { generateReportHTML, generateSitemapXML, generateRobotsTXT, generateRSSXML, generateBadgeSVG, toCsv } = require('./lib/seo');
@@ -229,6 +231,49 @@ app.get('/api/v1/auth/verify', (req, res) => {
   return res.status(400).json({
     error: 'Invalid Token',
     message: 'The verification link is invalid or has already been used.'
+  });
+});
+
+// POST /api/v1/auth/forgot — request a password reset. Always returns 200
+// (even for unknown emails / unverified accounts) so the endpoint cannot be
+// used to enumerate accounts. A token is only minted for existing + verified
+// users and delivered via email; the raw token is never exposed in the body.
+app.post('/api/v1/auth/forgot', (req, res) => {
+  const { email: rawEmail } = req.body || {};
+  const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+  if (email && email.includes('@')) {
+    const user = getUserByEmail(email);
+    if (user && user.email_verified === 1) {
+      const { token } = createPasswordResetToken(user.id);
+      sendPasswordResetEmail(process.env, { to: user.email, token, origin: `${req.protocol}://${req.get('host')}` });
+    }
+  }
+  return res.json({ success: true });
+});
+
+// POST /api/v1/auth/reset — consume a password-reset token and set a new
+// password. Success revokes every session and deletes the token row.
+app.post('/api/v1/auth/reset', (req, res) => {
+  const { token, password } = req.body || {};
+  if (!token || typeof password !== 'string' || password.length < 8) {
+    return res.status(400).json({
+      error: 'Bad Request',
+      message: 'A reset token and a password of at least 8 characters are required.'
+    });
+  }
+  const result = resetPassword(token, password);
+  if (result === 'ok') {
+    return res.json({ success: true });
+  }
+  if (result === 'expired') {
+    return res.status(400).json({
+      error: 'Expired Token',
+      message: 'The password reset link has expired. Please request a new one.'
+    });
+  }
+  return res.status(400).json({
+    error: 'Invalid Token',
+    message: 'The password reset link is invalid or has already been used.'
   });
 });
 

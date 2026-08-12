@@ -43,10 +43,12 @@ import {
   sessionExpiryDate,
   getSessionUser,
   createVerificationToken,
+  createPasswordResetToken,
+  resetPassword,
 } from "./lib/auth";
 import { analyzeDomain } from "./lib/prober";
 import { checkTrackedDomainForChanges } from "./lib/alerts";
-import { sendVerificationEmail } from "./lib/mailer";
+import { sendVerificationEmail, sendPasswordResetEmail } from "./lib/mailer";
 import {
   generateReportHTML,
   generateSitemapXML,
@@ -415,6 +417,53 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     return jsonResponse(400, {
       error: "Invalid Token",
       message: "The verification link is invalid or has already been used.",
+    });
+  }
+
+  // POST /api/v1/auth/forgot — request a password reset. Always returns 200
+  // (even for unknown emails / unverified accounts) so the endpoint cannot be
+  // used to enumerate accounts. A token is only minted for existing + verified
+  // users and delivered via email; the raw token is never exposed in the body.
+  if (pathname === "/api/v1/auth/forgot") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (email && email.includes("@")) {
+      const user = await getUserByEmail(env, email);
+      if (user && user.email_verified === 1) {
+        const { token } = await createPasswordResetToken(env, user.id);
+        await sendPasswordResetEmail(env, { to: user.email, token, origin: url.origin });
+      }
+    }
+    return jsonResponse(200, { success: true });
+  }
+
+  // POST /api/v1/auth/reset — consume a password-reset token and set a new
+  // password. Success revokes every session and deletes the token row.
+  if (pathname === "/api/v1/auth/reset") {
+    if (method !== "POST") return notFound(request);
+    const body = await readJson(request);
+    const token = typeof body.token === "string" ? body.token : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!token || password.length < 8) {
+      return jsonResponse(400, {
+        error: "Bad Request",
+        message: "A reset token and a password of at least 8 characters are required.",
+      });
+    }
+    const result = await resetPassword(env, token, password);
+    if (result === "ok") {
+      return jsonResponse(200, { success: true });
+    }
+    if (result === "expired") {
+      return jsonResponse(400, {
+        error: "Expired Token",
+        message: "The password reset link has expired. Please request a new one.",
+      });
+    }
+    return jsonResponse(400, {
+      error: "Invalid Token",
+      message: "The password reset link is invalid or has already been used.",
     });
   }
 

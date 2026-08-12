@@ -1,4 +1,14 @@
-import { getUserBySessionTokenHash, deleteSession, storeVerificationToken, type Env } from "./db";
+import {
+  getUserBySessionTokenHash,
+  deleteSession,
+  storeVerificationToken,
+  storePasswordResetToken,
+  getPasswordResetRow,
+  deletePasswordResetRow,
+  deleteUserSessions,
+  setUserPassword,
+  type Env,
+} from "./db";
 
 export interface SessionUser {
   id: number;
@@ -11,6 +21,7 @@ export const SESSION_COOKIE = "sr_session";
 export const SESSION_DAYS = 30;
 const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
 export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100_000;
 const PBKDF2_KEY_BYTES = 32;
 const enc = new TextEncoder();
@@ -94,6 +105,41 @@ export async function createVerificationToken(env: Env, userId: number): Promise
   const expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS).toISOString();
   await storeVerificationToken(env, userId, tokenHash, expiresAt);
   return { token, tokenHash, expiresAt };
+}
+
+/**
+ * Mint and persist a password-reset token (32-byte hex, SHA-256 hash at rest,
+ * 1-hour expiry). The raw token is returned to the caller ONCE for delivery to
+ * the user's inbox; only the hash is stored.
+ */
+export async function createPasswordResetToken(env: Env, userId: number): Promise<VerificationToken> {
+  const token = newSessionToken();
+  const tokenHash = await sha256Hex(token);
+  const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS).toISOString();
+  await storePasswordResetToken(env, userId, tokenHash, expiresAt);
+  return { token, tokenHash, expiresAt };
+}
+
+/**
+ * Consume a password-reset token and set a new password. Returns "ok" after
+ * validating the token, re-hashing the password, updating the user, deleting
+ * the token row, and revoking every session; "invalid" for an unknown token;
+ * "expired" when the token exists but its deadline has passed (row cleaned up).
+ */
+export async function resetPassword(env: Env, token: string, newPassword: string): Promise<"ok" | "invalid" | "expired"> {
+  if (!token) return "invalid";
+  const tokenHash = await sha256Hex(token);
+  const row = await getPasswordResetRow(env, tokenHash);
+  if (!row) return "invalid";
+  if (new Date(row.expires_at) < new Date()) {
+    await deletePasswordResetRow(env, row.id);
+    return "expired";
+  }
+  const passwordHash = await hashPassword(newPassword);
+  await setUserPassword(env, row.user_id, passwordHash);
+  await deleteUserSessions(env, row.user_id);
+  await deletePasswordResetRow(env, row.id);
+  return "ok";
 }
 
 export function setSessionCookie(response: Response, token: string, secure = false): void {
