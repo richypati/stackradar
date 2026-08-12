@@ -123,6 +123,26 @@ async function testSystem() {
     }
   });
 
+  await test('system stats reject a presented invalid key with 401', async () => {
+    const bad = await fetch(`${BASE_URL}/api/v1/system/stats`, { headers: { 'x-api-key': 'sr_live_bogus_0000' } });
+    assert.strictEqual(bad.status, 401);
+    const json = await bad.json();
+    assert.ok(json.error, '401 body should describe the error');
+  });
+
+  await test('system stats accept a valid key with 200', async () => {
+    const key = await provisionKey();
+    const res = await fetch(`${BASE_URL}/api/v1/system/stats`, { headers: { 'x-api-key': key } });
+    assert.strictEqual(res.status, 200);
+    const json = await res.json();
+    assert.strictEqual(json.success, true);
+  });
+
+  await test('system stats with no key fall back to 200 (sandbox)', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/system/stats`);
+    assert.strictEqual(res.status, 200);
+  });
+
   await test('static pages serve 200 HTML', async () => {
     for (const p of ['/', '/dashboard.html', '/docs.html', '/batch.html', '/radar.html', '/alerts.html']) {
       const res = await fetch(`${BASE_URL}${p}`);

@@ -355,6 +355,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
   if (pathname === "/api/v1/visitor/feed") {
     if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
     const list = await getRecentVisitors(env, 30);
     return jsonResponse(200, { success: true, count: list.length, data: list }, VISITOR_CORS_HEADERS);
   }
@@ -401,6 +403,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
   if (pathname === "/api/v1/alerts/changes") {
     if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
     const email = url.searchParams.get("email") || "demo@stackradar.io";
     const data = await getStackChanges(env, email);
     return jsonResponse(200, { success: true, count: data.length, data });
@@ -408,6 +412,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
   if (pathname === "/api/v1/alerts/list") {
     if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
     const email = url.searchParams.get("email") || "demo@stackradar.io";
     const list = await getTrackedDomains(env, email);
     return jsonResponse(200, { success: true, count: list.length, data: list });
@@ -540,30 +546,40 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
   if (pathname === "/api/v1/system/stats") {
     if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
     const data = await getSystemStats(env);
     return jsonResponse(200, { success: true, data });
   }
 
   if (pathname === "/api/v1/system/usage") {
     if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
     const data = await getKeyUsage(env);
     return jsonResponse(200, { success: true, data });
   }
 
   if (pathname === "/api/v1/system/requests") {
     if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
     const data = await getRecentRequests(env);
     return jsonResponse(200, { success: true, data });
   }
 
   if (pathname === "/api/v1/system/latency") {
     if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
     const data = await getLatencyTrend(env);
     return jsonResponse(200, { success: true, data });
   }
 
   if (pathname === "/api/v1/system/webhooks") {
     if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
     const data = await getWebhookLogs(env);
     return jsonResponse(200, { success: true, data });
   }

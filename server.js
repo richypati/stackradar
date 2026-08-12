@@ -252,7 +252,7 @@ app.post('/api/v1/visitor/identify', async (req, res) => {
 });
 
 // Visitor Feed API
-app.get('/api/v1/visitor/feed', (req, res) => {
+app.get('/api/v1/visitor/feed', authenticateApiKey, (req, res) => {
   const list = getRecentVisitors(30);
   res.json({ success: true, count: list.length, data: list });
 });
@@ -286,7 +286,7 @@ app.post('/api/v1/alerts/track', (req, res) => {
   }
 });
 
-app.get('/api/v1/alerts/list', (req, res) => {
+app.get('/api/v1/alerts/list', authenticateApiKey, (req, res) => {
   const email = req.query.email || 'demo@stackradar.io';
   const list = getTrackedDomains(email);
   res.json({ success: true, count: list.length, data: list });
@@ -319,7 +319,7 @@ app.post('/api/v1/webhooks/trigger', async (req, res) => {
 });
 
 // System Analytics
-app.get('/api/v1/system/stats', (req, res) => {
+app.get('/api/v1/system/stats', authenticateApiKey, (req, res) => {
   res.json({ success: true, data: getSystemStats() });
 });
 
