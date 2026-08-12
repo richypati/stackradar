@@ -11,8 +11,9 @@
  *   node test/stripe.test.js
  */
 const assert = require('assert');
+const crypto = require('crypto');
 const https = require('https');
-const { createStripeCheckoutSession, PLANS } = require('../lib/payments');
+const { createStripeCheckoutSession, PLANS, verifyWebhookSignature } = require('../lib/payments');
 
 let passed = 0;
 let failed = 0;
@@ -175,11 +176,68 @@ async function testStripe() {
   });
 }
 
+function hmacSha256Hex(secret, data) {
+  return crypto.createHmac('sha256', secret).update(data).digest('hex');
+}
+
+async function testWebhookSignature() {
+  console.log('\n▶ Webhook signature verification (verifyWebhookSignature)');
+  const body = JSON.stringify({ customer_email: 'x@y.io', plan_tier: 'pro' });
+
+  await test('rejects a Stripe webhook with a bad signature', () => {
+    process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    try {
+      assert.strictEqual(verifyWebhookSignature(body, 'stripe', 't=1,v1=deadbeef'), false);
+      assert.strictEqual(verifyWebhookSignature(body, 'stripe', null), false);
+    } finally {
+      delete process.env.STRIPE_WEBHOOK_SECRET;
+    }
+  });
+
+  await test('accepts a Stripe webhook with a valid signature', () => {
+    process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
+    try {
+      const t = '1723400000';
+      const sig = hmacSha256Hex('whsec_test', `${t}.${body}`);
+      assert.strictEqual(verifyWebhookSignature(body, 'stripe', `t=${t},v1=${sig}`), true);
+    } finally {
+      delete process.env.STRIPE_WEBHOOK_SECRET;
+    }
+  });
+
+  await test('rejects a LemonSqueezy webhook with a bad signature', () => {
+    process.env.LS_WEBHOOK_SECRET = 'ls_secret';
+    try {
+      assert.strictEqual(verifyWebhookSignature(body, 'lemonsqueezy', 'deadbeef'), false);
+    } finally {
+      delete process.env.LS_WEBHOOK_SECRET;
+    }
+  });
+
+  await test('accepts a LemonSqueezy webhook with a valid signature', () => {
+    process.env.LS_WEBHOOK_SECRET = 'ls_secret';
+    try {
+      const sig = hmacSha256Hex('ls_secret', body);
+      assert.strictEqual(verifyWebhookSignature(body, 'lemonsqueezy', sig), true);
+    } finally {
+      delete process.env.LS_WEBHOOK_SECRET;
+    }
+  });
+
+  await test('allows test mode when the webhook secret is unconfigured', () => {
+    delete process.env.STRIPE_WEBHOOK_SECRET;
+    delete process.env.LS_WEBHOOK_SECRET;
+    assert.strictEqual(verifyWebhookSignature(body, 'stripe', 't=1,v1=deadbeef'), true);
+    assert.strictEqual(verifyWebhookSignature(body, 'lemonsqueezy', null), true);
+  });
+}
+
 async function main() {
   console.log('=======================================================');
   console.log('💳 StackRadar Stripe Checkout Test Suite');
   console.log('=======================================================');
   await testStripe();
+  await testWebhookSignature();
   console.log('\n=======================================================');
   console.log(`Tests Passed: ${passed}  |  Failed: ${failed}`);
   console.log('=======================================================');

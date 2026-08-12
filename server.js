@@ -30,7 +30,9 @@ app.use(helmet({
   contentSecurityPolicy: false // Allow inline scripts for dashboard interactivity
 }));
 app.use(cors());
-app.use(express.json());
+app.use(express.json({
+  verify: (req, _res, buf) => { req.rawBody = buf.toString('utf8'); }
+}));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Serve SVG favicon for implicit /favicon.ico requests
@@ -305,7 +307,7 @@ app.get('/api/v1/system/stats', (req, res) => {
   res.json({ success: true, data: getSystemStats() });
 });
 
-const { generateKeyActivationEmail, createStripeCheckoutSession } = require('./lib/payments');
+const { generateKeyActivationEmail, createStripeCheckoutSession, verifyWebhookSignature } = require('./lib/payments');
 
 // Dynamic Stripe Checkout Session Creator
 app.post('/api/v1/checkout/session', async (req, res) => {
@@ -346,6 +348,14 @@ app.post('/api/v1/checkout/session', async (req, res) => {
 
 // Automated Payment Webhook Handler (Stripe / LemonSqueezy)
 app.post('/api/webhooks/checkout', (req, res) => {
+  const rawBody = req.rawBody || (req.body ? JSON.stringify(req.body) : '');
+  const stripeSig = req.headers['stripe-signature'];
+  const lsSig = req.headers['x-signature'];
+  const sigHeader = stripeSig || lsSig || null;
+  const provider = stripeSig ? 'stripe' : 'lemonsqueezy';
+  if (!verifyWebhookSignature(rawBody, provider, sigHeader)) {
+    return res.status(401).json({ error: 'Invalid signature' });
+  }
   const { event_name, data, customer_email, meta, plan_tier } = req.body;
   const email = (data && data.attributes && data.attributes.user_email) || customer_email || (meta && meta.customer_email) || 'customer@example.com';
   const tier = plan_tier || (data && data.attributes && data.attributes.first_order_item && data.attributes.first_order_item.variant_name ? data.attributes.first_order_item.variant_name.toLowerCase() : 'starter');

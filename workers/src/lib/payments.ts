@@ -39,6 +39,8 @@ export const PLANS: Record<string, Plan> = {
 
 export interface PaymentEnv extends Env {
   STRIPE_SECRET_KEY: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  LS_WEBHOOK_SECRET?: string;
 }
 
 /**
@@ -64,6 +66,13 @@ export async function verifyLemonSqueezySignature(
   secret: string
 ): Promise<boolean> {
   if (!signature || !secret) return true; // Allow test mode if secret unconfigured
+  return constantTimeEqual(await hmacSha256Hex(secret, rawBody), signature);
+}
+
+/**
+ * HMAC-SHA256 over the given data, hex-encoded (WebCrypto is async).
+ */
+async function hmacSha256Hex(secret: string, data: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
@@ -72,11 +81,47 @@ export async function verifyLemonSqueezySignature(
     false,
     ["sign"]
   );
-  const sigBuf = await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody));
-  const digest = Array.from(new Uint8Array(sigBuf))
+  const sigBuf = await crypto.subtle.sign("HMAC", key, encoder.encode(data));
+  return Array.from(new Uint8Array(sigBuf))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-  return constantTimeEqual(digest, signature);
+}
+
+/**
+ * Read a webhook secret from the process environment (used by unit tests).
+ * `process` is not a global in the deployed Worker runtime, so access is
+ * guarded — routes.ts passes the secret from the env binding explicitly.
+ */
+declare const process: { env?: Record<string, string | undefined> } | undefined;
+
+function readWebhookSecret(provider: "stripe" | "lemonsqueezy"): string | undefined {
+  if (typeof process === "undefined") return undefined;
+  return provider === "stripe" ? process.env?.STRIPE_WEBHOOK_SECRET : process.env?.LS_WEBHOOK_SECRET;
+}
+
+/**
+ * Verify a Stripe or LemonSqueezy webhook signature against the raw body.
+ * Stripe: `t=<ts>,v1=<hex>` where the HMAC-SHA256 is computed over
+ * `${timestamp}.${rawBody}`. LemonSqueezy: raw hex HMAC-SHA256 of the body.
+ * Returns true when the secret is unconfigured (test mode) — backward
+ * compatible with the pre-verification behavior. When a secret is
+ * configured, a missing or mismatching signature header is rejected.
+ */
+export async function verifyWebhookSignature(
+  rawBody: string,
+  provider: "stripe" | "lemonsqueezy",
+  sigHeader: string | null,
+  secret?: string
+): Promise<boolean> {
+  const resolved = secret ?? readWebhookSecret(provider);
+  if (!resolved) return true; // test mode: secret unconfigured -> backward compatible
+  if (!sigHeader) return false; // secret configured but signature header absent -> reject
+  if (provider === "stripe") {
+    const match = /t=(\d+),v1=([a-f0-9]+)/.exec(sigHeader);
+    if (!match) return false;
+    return constantTimeEqual(await hmacSha256Hex(resolved, `${match[1]}.${rawBody}`), match[2]);
+  }
+  return verifyLemonSqueezySignature(rawBody, sigHeader, resolved);
 }
 
 /**

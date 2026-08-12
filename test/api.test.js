@@ -23,6 +23,7 @@
  *   node test/api.test.js
  */
 const assert = require('assert');
+const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -62,11 +63,11 @@ function test(name, fn) {
 // ------------------------------------------------------------------
 // Server lifecycle
 // ------------------------------------------------------------------
-async function startServer() {
+async function startServer(extraEnv = {}) {
   log(`🚀 Booting API test server on port ${TEST_PORT}...`);
   serverProc = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(TEST_PORT), DB_PATH: TEST_DB },
+    env: { ...process.env, PORT: String(TEST_PORT), DB_PATH: TEST_DB, ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   serverProc.stderr.on('data', d => process.stderr.write(`[server] ${d}`));
@@ -524,6 +525,83 @@ async function testPaymentWebhooks() {
   });
 }
 
+function hmacSha256Hex(secret, data) {
+  return crypto.createHmac('sha256', secret).update(data).digest('hex');
+}
+
+// ------------------------------------------------------------------
+// 12b. Webhook signature verification
+// Restarts the server with webhook secrets configured so the endpoint
+// enforces signatures, then restores the unconfigured server.
+// ------------------------------------------------------------------
+async function testWebhookSignatures() {
+  console.log('\n▶ 12b. Webhook signature verification (/api/webhooks/checkout)');
+  const STRIPE_SECRET = 'whsec_test_secret';
+  const LS_SECRET = 'ls_test_secret';
+
+  await stopServer();
+  await startServer({ STRIPE_WEBHOOK_SECRET: STRIPE_SECRET, LS_WEBHOOK_SECRET: LS_SECRET });
+  try {
+    await test('rejects a Stripe webhook with a bad signature (401)', async () => {
+      const body = { customer_email: 'sig@webhook.io', plan_tier: 'pro' };
+      const res = await jpost('/api/webhooks/checkout', body, { 'stripe-signature': 't=1,v1=deadbeef' });
+      assert.strictEqual(res.status, 401);
+      const json = await res.json();
+      assert.strictEqual(json.error, 'Invalid signature');
+    });
+
+    await test('rejects a Stripe webhook with no signature (401)', async () => {
+      const res = await jpost('/api/webhooks/checkout', { customer_email: 'sig@webhook.io', plan_tier: 'pro' });
+      assert.strictEqual(res.status, 401);
+    });
+
+    await test('accepts a Stripe webhook with a valid signature (200 + key)', async () => {
+      const body = JSON.stringify({ customer_email: 'stripe-sig@webhook.io', plan_tier: 'pro' });
+      const t = String(Date.now());
+      const sig = hmacSha256Hex(STRIPE_SECRET, `${t}.${body}`);
+      const res = await fetch(`${BASE_URL}/api/webhooks/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'stripe-signature': `t=${t},v1=${sig}` },
+        body
+      });
+      assert.strictEqual(res.status, 200);
+      const json = await res.json();
+      assert.strictEqual(json.success, true);
+      assert.strictEqual(json.email, 'stripe-sig@webhook.io');
+      assert.strictEqual(json.tier, 'pro');
+      assert.ok(json.key_provisioned.startsWith('sr_live_'));
+    });
+
+    await test('rejects a LemonSqueezy webhook with a bad signature (401)', async () => {
+      const body = JSON.stringify({ event_name: 'order_created', data: { attributes: { user_email: 'ls-sig@webhook.io' } }, meta: {} });
+      const res = await fetch(`${BASE_URL}/api/webhooks/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-signature': 'deadbeef' },
+        body
+      });
+      assert.strictEqual(res.status, 401);
+    });
+
+    await test('accepts a LemonSqueezy webhook with a valid signature (200 + key)', async () => {
+      const body = JSON.stringify({ event_name: 'order_created', data: { attributes: { user_email: 'ls-sig@webhook.io' } }, meta: {} });
+      const sig = hmacSha256Hex(LS_SECRET, body);
+      const res = await fetch(`${BASE_URL}/api/webhooks/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-signature': sig },
+        body
+      });
+      assert.strictEqual(res.status, 200);
+      const json = await res.json();
+      assert.strictEqual(json.success, true);
+      assert.strictEqual(json.email, 'ls-sig@webhook.io');
+      assert.ok(json.key_provisioned.startsWith('sr_live_'));
+    });
+  } finally {
+    await stopServer();
+    await startServer();
+  }
+}
+
 // ------------------------------------------------------------------
 // 13. SEO SSR endpoints
 // ------------------------------------------------------------------
@@ -615,6 +693,7 @@ async function main() {
     await testWebhookTrigger();
     await testCheckout();
     await testPaymentWebhooks();
+    await testWebhookSignatures();
     await testSeoEndpoints();
     await testRateLimit();
   } finally {
