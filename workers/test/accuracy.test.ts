@@ -26,13 +26,50 @@ interface DomainReport {
   recall: number;
 }
 
+interface HarnessSummary {
+  reports: DomainReport[];
+  matched: number;
+  detectedCount: number;
+  expectedCount: number;
+  passedDomains: number;
+  precision: number;
+  recall: number;
+}
+
 const fixtures = JSON.parse(fixturesRaw) as Fixtures;
 
 function pct(n: number): string {
   return `${(n * 100).toFixed(1)}%`;
 }
 
-function printSummary(reports: DomainReport[]): void {
+let runPromise: Promise<HarnessSummary> | null = null;
+
+async function runFixtures(): Promise<HarnessSummary> {
+  if (runPromise) return runPromise;
+  runPromise = runFixturesUncached();
+  return runPromise;
+}
+
+async function runFixturesUncached(): Promise<HarnessSummary> {
+  const reports: DomainReport[] = [];
+
+  for (const [domain, expected] of Object.entries(fixtures)) {
+    const r = await analyzeDomain(env, domain, true);
+    const detected = r.tech_stack.map((t) => t.name);
+    const expectedSet = new Set(expected);
+    const detectedSet = new Set(detected);
+    const matchedCount = expected.filter((t) => detectedSet.has(t)).length;
+    reports.push({
+      domain,
+      expected,
+      detected,
+      missed: expected.filter((t) => !detectedSet.has(t)),
+      falsePositives: detected.filter((t) => !expectedSet.has(t)),
+      precision: detected.length ? matchedCount / detected.length : 0,
+      recall: matchedCount / expected.length,
+    });
+  }
+
   let matched = 0;
   let detectedCount = 0;
   let expectedCount = 0;
@@ -43,7 +80,21 @@ function printSummary(reports: DomainReport[]): void {
     detectedCount += r.detected.length;
     expectedCount += r.expected.length;
     if (r.missed.length === 0) passedDomains += 1;
+  }
 
+  return {
+    reports,
+    matched,
+    detectedCount,
+    expectedCount,
+    passedDomains,
+    precision: detectedCount ? matched / detectedCount : 0,
+    recall: expectedCount ? matched / expectedCount : 0,
+  };
+}
+
+function printSummary(summary: HarnessSummary): void {
+  for (const r of summary.reports) {
     const flags: string[] = [];
     if (r.missed.length) flags.push(`MISSED: ${r.missed.join(", ")}`);
     if (r.falsePositives.length) flags.push(`FP: ${r.falsePositives.join(", ")}`);
@@ -52,44 +103,50 @@ function printSummary(reports: DomainReport[]): void {
     );
   }
 
-  const precision = detectedCount ? matched / detectedCount : 0;
-  const recall = expectedCount ? matched / expectedCount : 0;
   console.log(
-    `  ---- aggregate: ${passedDomains}/${reports.length} domains passed | precision ${pct(precision)} (${matched}/${detectedCount}) | recall ${pct(recall)} (${matched}/${expectedCount})`,
+    `  ---- aggregate: ${summary.passedDomains}/${summary.reports.length} domains passed | precision ${pct(summary.precision)} (${summary.matched}/${summary.detectedCount}) | recall ${pct(summary.recall)} (${summary.matched}/${summary.expectedCount})`,
   );
+}
+
+function printFPLeaderboard(reports: DomainReport[]): void {
+  const fpCounts = new Map<string, number>();
+  for (const r of reports) {
+    for (const tech of r.falsePositives) {
+      fpCounts.set(tech, (fpCounts.get(tech) ?? 0) + 1);
+    }
+  }
+  const sorted = [...fpCounts.entries()].sort((a, b) => b[1] - a[1]);
+  console.log("  ---- false-positive leaderboard (signature name: fp count across fixtures)");
+  for (const [name, count] of sorted) {
+    console.log(`    ${name}: ${count}`);
+  }
 }
 
 describe.skipIf(__CI_SKIP_NETWORK__)("accuracy harness against known sites", () => {
   it(
     "detects expected tech on known fixtures",
     async () => {
-      const reports: DomainReport[] = [];
-
-      for (const [domain, expected] of Object.entries(fixtures)) {
-        const r = await analyzeDomain(env, domain, true);
-        const detected = r.tech_stack.map((t) => t.name);
-        const expectedSet = new Set(expected);
-        const detectedSet = new Set(detected);
-        const matchedCount = expected.filter((t) => detectedSet.has(t)).length;
-        reports.push({
-          domain,
-          expected,
-          detected,
-          missed: expected.filter((t) => !detectedSet.has(t)),
-          falsePositives: detected.filter((t) => !expectedSet.has(t)),
-          precision: detected.length ? matchedCount / detected.length : 0,
-          recall: matchedCount / expected.length,
-        });
-      }
+      const summary = await runFixtures();
 
       console.log("accuracy harness: per-domain precision/recall");
-      printSummary(reports);
+      printSummary(summary);
+      printFPLeaderboard(summary.reports);
 
-      for (const r of reports) {
+      for (const r of summary.reports) {
         for (const tech of r.expected) {
           expect(r.detected, `${r.domain}: expected "${tech}" but not detected`).toContain(tech);
         }
       }
+    },
+    300_000,
+  );
+
+  it(
+    "catalog precision meets the bar",
+    async () => {
+      const summary = await runFixtures();
+      expect(summary.precision).toBeGreaterThanOrEqual(0.5);
+      expect(summary.recall).toBeGreaterThanOrEqual(0.9);
     },
     300_000,
   );

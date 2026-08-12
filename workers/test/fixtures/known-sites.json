@@ -23,5 +23,20 @@
   "docusaurus.io": ["Docusaurus"],
   "getbootstrap.com": ["Bootstrap"],
   "react.dev": ["Vercel", "Next.js"],
-  "solidjs.com": ["SolidJS"]
+  "solidjs.com": ["SolidJS"],
+  "automattic.com": ["WordPress"],
+  "nginx.org": ["Nginx"],
+  "blog.ghost.org": ["Ghost"],
+  "webflow.com": ["Webflow"],
+  "framer.com": ["Framer"],
+  "matomo.org": ["WordPress"],
+  "nytimes.com": ["WordPress"],
+  "allbirds.com": ["Shopify"],
+  "clickhouse.com": ["ClickHouse"],
+  "grafana.com": ["Grafana"],
+  "sanity.io": ["Sanity"],
+  "auth0.com": ["Auth0"],
+  "keycloak.org": ["Keycloak"],
+  "zendesk.com": ["Zendesk"],
+  "woocommerce.com": ["WooCommerce"]
 }
