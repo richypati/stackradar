@@ -615,7 +615,8 @@ flavors: `sk_test_*` (**test mode** — fake payments, safe for dev) and `sk_liv
 `live_mode` on `GET /v1/balance`. Start with `sk_test_*`; switch to `sk_live_*`
 only when ready to take real money.
 
-**Self-check.** `scripts/verify_stripe.js` (Node, no deps beyond built-ins) reads
+**Self-check.** `scripts/verify_stripe.js` (Node; built-ins plus an optional
+`.env` load via the existing `dotenv` dependency) reads
 `STRIPE_SECRET_KEY` from the env or `.env`, and:
 
 | Condition | Output | Exit |

@@ -15,6 +15,9 @@
  *     exits 1.
  *   - key present, network error        -> prints the failure and exits 1.
  *
+ * Every Stripe call aborts after 10s (AbortSignal.timeout) so a stalled
+ * connection cannot hang the script.
+ *
  * The key itself is NEVER printed. Stripe's own error messages can echo the
  * key, so raw error bodies are never written to stdout either.
  *
@@ -22,10 +25,10 @@
  *   STRIPE_SECRET_KEY=sk_live_... node scripts/verify_stripe.js
  *   node scripts/verify_stripe.js   # also reads .env if present
  */
-const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+const STRIPE_API_TIMEOUT_MS = 10000;
 
 // dotenv is an existing dependency; load .env if present (or skip silently if
 // dotenv is missing or there is no .env file).
@@ -74,7 +77,10 @@ async function main() {
   let balanceRes;
   let balanceBody = null;
   try {
-    balanceRes = await fetch('https://api.stripe.com/v1/balance', { headers: authHeaders });
+    balanceRes = await fetch('https://api.stripe.com/v1/balance', {
+      headers: authHeaders,
+      signal: AbortSignal.timeout(STRIPE_API_TIMEOUT_MS),
+    });
     balanceBody = await balanceRes.json().catch(() => null);
   } catch (e) {
     log(`FAIL - could not reach the Stripe API: ${e.message}`);
@@ -105,7 +111,10 @@ async function main() {
 
   // Best-effort account detail (never fails the check): livemode + type.
   try {
-    const acctRes = await fetch('https://api.stripe.com/v1/account', { headers: authHeaders });
+    const acctRes = await fetch('https://api.stripe.com/v1/account', {
+      headers: authHeaders,
+      signal: AbortSignal.timeout(STRIPE_API_TIMEOUT_MS),
+    });
     if (acctRes.ok) {
       const acct = await acctRes.json();
       if (acct) {
