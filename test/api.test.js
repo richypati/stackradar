@@ -143,6 +143,16 @@ async function testSystem() {
     assert.strictEqual(res.status, 200);
   });
 
+  await test('system dashboard endpoints are served (usage / requests / latency / webhooks)', async () => {
+    for (const p of ['/api/v1/system/usage', '/api/v1/system/requests', '/api/v1/system/latency', '/api/v1/system/webhooks']) {
+      const res = await fetch(`${BASE_URL}${p}`);
+      assert.strictEqual(res.status, 200, `${p} should be 200`);
+      const json = await res.json();
+      assert.strictEqual(json.success, true, `${p} should return success`);
+      assert.ok(Array.isArray(json.data), `${p} should return a data array`);
+    }
+  });
+
   await test('static pages serve 200 HTML', async () => {
     for (const p of ['/', '/dashboard.html', '/docs.html', '/batch.html', '/radar.html', '/alerts.html']) {
       const res = await fetch(`${BASE_URL}${p}`);
@@ -650,6 +660,56 @@ async function testKeyOwnership() {
 }
 
 // ------------------------------------------------------------------
+// 8d. Audit log
+// ------------------------------------------------------------------
+async function testAuditLog() {
+  console.log('\n▶ 8d. Audit log (/api/v1/auth/audit)');
+  const password = 'pw-12345678';
+
+  async function signupLogin(email) {
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'Audit' });
+    assert.strictEqual(signup.status, 201);
+    const cookie = signup.headers.get('set-cookie');
+    assert.ok(cookie && cookie.includes('sr_session='), 'signup should set the sr_session cookie');
+    return cookie;
+  }
+
+  await test('login / generate / revoke write audit rows visible via /auth/audit', async () => {
+    const email = `audit_${Date.now()}@test.io`;
+    const cookie = await signupLogin(email);
+
+    const login = await jpost('/api/v1/auth/login', { email, password });
+    assert.strictEqual(login.status, 200);
+
+    const gen = await jpost('/api/v1/keys/generate', { email, tier: 'free' }, { cookie });
+    assert.strictEqual(gen.status, 200);
+    const genJson = await gen.json();
+    const conn = new Database(TEST_DB);
+    const row = conn.prepare('SELECT id FROM api_keys WHERE key = ?').get(genJson.data.key);
+    conn.close();
+    assert.ok(row, 'generated key should exist in the DB');
+
+    const del = await fetch(`${BASE_URL}/api/v1/keys/${row.id}`, { method: 'DELETE', headers: { cookie } });
+    assert.strictEqual(del.status, 200);
+
+    const audit = await fetch(`${BASE_URL}/api/v1/auth/audit`, { headers: { cookie } });
+    assert.strictEqual(audit.status, 200);
+    const json = await audit.json();
+    assert.strictEqual(json.success, true);
+    assert.ok(Array.isArray(json.data) && json.data.length >= 1, 'audit endpoint should return rows');
+    const actions = json.data.map(r => r.action);
+    for (const expected of ['auth.signup', 'auth.login', 'keys.generate', 'keys.revoke']) {
+      assert.ok(actions.includes(expected), `audit should contain ${expected} (got ${actions.join(', ')})`);
+    }
+  });
+
+  await test('GET /api/v1/auth/audit without a session returns 401', async () => {
+    const res = await fetch(`${BASE_URL}/api/v1/auth/audit`);
+    assert.strictEqual(res.status, 401);
+  });
+}
+
+// ------------------------------------------------------------------
 // 9. SVG badge
 // ------------------------------------------------------------------
 async function testBadge() {
@@ -1014,6 +1074,7 @@ async function main() {
     await testVisitors();
     await testAuth();
     await testKeyOwnership();
+    await testAuditLog();
     await testAlerts();
     await testBadge();
     await testWebhookTrigger();

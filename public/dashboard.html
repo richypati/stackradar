@@ -24,6 +24,7 @@
         <a href="/radar.html">Visitor Radar</a>
         <a href="/alerts.html">Competitor Alerts</a>
         <a href="/batch.html">Batch Export</a>
+        <a href="/badges.html">Badges</a>
         <a href="/docs.html">API Docs</a>
         <a href="/dashboard.html" class="active btn btn-secondary btn-sm">Developer Portal</a>
       </nav>
@@ -55,10 +56,10 @@
         <div style="margin-top: 0.5rem;">
           <div class="flex-between" style="font-size: 0.9rem; margin-bottom: 0.3rem;">
             <span>Usage</span>
-            <strong id="quota-text">1,420 / 100,000 (Pro)</strong>
+            <strong id="quota-text">Loading…</strong>
           </div>
           <div style="background: rgba(255,255,255,0.08); height: 8px; border-radius: 10px; overflow: hidden;">
-            <div id="quota-bar" style="width: 1.42%; background: linear-gradient(90deg, var(--primary), var(--secondary)); height: 100%; border-radius: 10px;"></div>
+            <div id="quota-bar" style="width: 0%; background: linear-gradient(90deg, var(--primary), var(--secondary)); height: 100%; border-radius: 10px;"></div>
           </div>
         </div>
       </div>
@@ -67,11 +68,11 @@
         <span style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase;">Engine Performance</span>
         <div style="margin-top: 0.5rem; display: flex; gap: 1.5rem; align-items: baseline;">
           <div>
-            <div style="font-size: 1.6rem; font-weight: 800; color: var(--accent);" id="system-latency">38 ms</div>
+            <div style="font-size: 1.6rem; font-weight: 800; color: var(--accent);" id="system-latency">-- ms</div>
             <span style="font-size: 0.75rem; color: var(--text-dim);">Avg API Latency</span>
           </div>
           <div>
-            <div style="font-size: 1.6rem; font-weight: 800; color: #fff;" id="system-domains">150+</div>
+            <div style="font-size: 1.6rem; font-weight: 800; color: #fff;" id="system-domains">--</div>
             <span style="font-size: 0.75rem; color: var(--text-dim);">Cached Domains</span>
           </div>
         </div>
@@ -117,6 +118,79 @@
       </div>
     </section>
 
+    <!-- Live System Status Tables -->
+    <section class="card" style="margin-top: 2.5rem;">
+      <div class="flex-between align-center" style="margin-bottom: 1.5rem;">
+        <div>
+          <h2>Key Usage</h2>
+          <p>Live API key consumption across all tiers, ranked by current usage.</p>
+        </div>
+      </div>
+      <div class="table-wrap" style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
+          <thead>
+            <tr style="text-align: left; color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase;">
+              <th style="padding: 0.5rem;">API Key</th>
+              <th style="padding: 0.5rem;">Email</th>
+              <th style="padding: 0.5rem;">Tier</th>
+              <th style="padding: 0.5rem;">Usage / Quota</th>
+            </tr>
+          </thead>
+          <tbody id="key-usage-rows">
+            <tr><td colspan="4" style="padding: 1rem; color: var(--text-dim);">Loading key usage…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top: 2.5rem;">
+      <div class="flex-between align-center" style="margin-bottom: 1.5rem;">
+        <div>
+          <h2>Recent API Requests</h2>
+          <p>Latest requests hitting the analysis engine.</p>
+        </div>
+      </div>
+      <div class="table-wrap" style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
+          <thead>
+            <tr style="text-align: left; color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase;">
+              <th style="padding: 0.5rem;">Domain</th>
+              <th style="padding: 0.5rem;">Status</th>
+              <th style="padding: 0.5rem;">Latency</th>
+              <th style="padding: 0.5rem;">Timestamp</th>
+            </tr>
+          </thead>
+          <tbody id="request-rows">
+            <tr><td colspan="4" style="padding: 1rem; color: var(--text-dim);">Loading requests…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top: 2.5rem;">
+      <div class="flex-between align-center" style="margin-bottom: 1.5rem;">
+        <div>
+          <h2>Webhook Delivery Status</h2>
+          <p>Recent competitor-alert webhook dispatches and their outcome.</p>
+        </div>
+      </div>
+      <div class="table-wrap" style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
+          <thead>
+            <tr style="text-align: left; color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase;">
+              <th style="padding: 0.5rem;">Domain</th>
+              <th style="padding: 0.5rem;">Webhook URL</th>
+              <th style="padding: 0.5rem;">Status</th>
+              <th style="padding: 0.5rem;">Timestamp</th>
+            </tr>
+          </thead>
+          <tbody id="webhook-rows">
+            <tr><td colspan="4" style="padding: 1rem; color: var(--text-dim);">Loading webhook deliveries…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
   </main>
 
   <footer class="footer">
@@ -126,6 +200,7 @@
         <a href="/radar.html">Visitor Radar</a>
         <a href="/alerts.html">Competitor Alerts</a>
         <a href="/batch.html">Batch CSV Export</a>
+        <a href="/badges.html">Badges</a>
         <a href="/docs.html">API Docs</a>
         <a href="/dashboard.html">Developer Portal</a>
       </div>
@@ -135,6 +210,7 @@
     </div>
   </footer>
 
+  <script src="/dashboard-auth.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

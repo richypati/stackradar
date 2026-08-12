@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import { getKeyUsage, getRecentRequests, getLatencyTrend, logWebhook, getWebhookLogs, createApiKey } from "../src/lib/db";
+import { getKeyUsage, getRecentRequests, getLatencyTrend, logWebhook, getWebhookLogs, createApiKey, getAuditLogs } from "../src/lib/db";
 import { handleApi } from "../src/routes";
 import type { PaymentEnv } from "../src/lib/payments";
 
@@ -52,5 +52,94 @@ describe("system stats auth", () => {
     const key = await createApiKey(env, "auth@test.io", "free");
     const res = await handleApi(statsReq({ "x-api-key": key.key }), apiEnv(), fakeCtx());
     expect(res.status).toBe(200);
+  });
+});
+
+describe("audit log (accounts)", () => {
+  function jpost(path: string, body: unknown, headers: Record<string, string> = {}) {
+    return handleApi(
+      new Request(`https://example.com${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      }),
+      apiEnv(),
+      fakeCtx(),
+    );
+  }
+
+  async function signupCookie(email: string): Promise<string> {
+    const res = await jpost("/api/v1/auth/signup", { email, password: "pw-12345678", name: "Audit" });
+    expect(res.status).toBe(201);
+    const token = res.headers.get("set-cookie")!.split(";")[0].split("=")[1];
+    return `sr_session=${token}`;
+  }
+
+  it("records auth.signup and auth.login for a user", async () => {
+    const email = `audit-${Date.now()}@test.io`;
+    await jpost("/api/v1/auth/signup", { email, password: "pw-12345678" });
+    const login = await jpost("/api/v1/auth/login", { email, password: "pw-12345678" });
+    expect(login.status).toBe(200);
+
+    const rows = await getAuditLogs(env, email);
+    const actions = rows.map((r) => r.action);
+    expect(actions).toContain("auth.signup");
+    expect(actions).toContain("auth.login");
+  });
+
+  it("records keys.generate (with a session) and keys.revoke", async () => {
+    const email = `audit-${Date.now()}@test.io`;
+    const cookie = await signupCookie(email);
+
+    const gen = await jpost("/api/v1/keys/generate", { email, tier: "free" }, { cookie });
+    expect(gen.status).toBe(200);
+    const genJson = (await gen.json()) as { data: { key: string } };
+    const keyRow = (await env.DB.prepare("SELECT id FROM api_keys WHERE key = ?")
+      .bind(genJson.data.key)
+      .first()) as { id: number };
+
+    const del = await handleApi(
+      new Request(`https://example.com/api/v1/keys/${keyRow.id}`, { method: "DELETE", headers: { cookie } }),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(del.status).toBe(200);
+
+    const rows = await getAuditLogs(env, email);
+    const actions = rows.map((r) => r.action);
+    expect(actions).toContain("keys.generate");
+    expect(actions).toContain("keys.revoke");
+  });
+
+  it("does not audit keys.generate without a session (legacy)", async () => {
+    const email = `legacy-audit-${Date.now()}@test.io`;
+    const gen = await jpost("/api/v1/keys/generate", { email, tier: "free" });
+    expect(gen.status).toBe(200);
+    const rows = await getAuditLogs(env, email);
+    expect(rows.some((r) => r.action === "keys.generate")).toBe(false);
+  });
+
+  it("GET /api/v1/auth/audit returns 401 without a session", async () => {
+    const res = await handleApi(new Request("https://example.com/api/v1/auth/audit"), apiEnv(), fakeCtx());
+    expect(res.status).toBe(401);
+  });
+
+  it("GET /api/v1/auth/audit returns the caller's rows with a session", async () => {
+    const email = `audit-me-${Date.now()}@test.io`;
+    const cookie = await signupCookie(email);
+    await jpost("/api/v1/auth/login", { email, password: "pw-12345678" });
+
+    const res = await handleApi(
+      new Request("https://example.com/api/v1/auth/audit", { headers: { cookie } }),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { success: boolean; count: number; data: Array<{ action: string }> };
+    expect(body.success).toBe(true);
+    expect(body.count).toBeGreaterThan(0);
+    expect(body.data.length).toBeGreaterThan(0);
+    expect(body.data.some((r) => r.action === "auth.signup")).toBe(true);
+    expect(body.data.some((r) => r.action === "auth.login")).toBe(true);
   });
 });

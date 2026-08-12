@@ -72,6 +72,15 @@ export interface UserRecord {
   created_at?: string;
 }
 
+export interface AuditLogRow {
+  id: number;
+  user_id: number | null;
+  email: string | null;
+  action: string;
+  detail: string | null;
+  created_at: string;
+}
+
 export interface SessionUserRow {
   token_hash: string;
   user_id: number;
@@ -105,6 +114,31 @@ export async function createSession(env: Env, tokenHash: string, userId: number,
 
 export async function deleteSession(env: Env, tokenHash: string): Promise<void> {
   await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+}
+
+export interface AuditLogEntry {
+  userId?: number | null;
+  email?: string | null;
+  action: string;
+  detail?: string;
+}
+
+export async function appendAuditLog(env: Env, entry: AuditLogEntry): Promise<void> {
+  await env.DB.prepare("INSERT INTO audit_logs (user_id, email, action, detail) VALUES (?, ?, ?, ?)")
+    .bind(entry.userId ?? null, entry.email ?? null, entry.action, entry.detail ?? null)
+    .run();
+}
+
+export async function getAuditLogs(env: Env, emailOrUserId: string | number, limit = 50): Promise<AuditLogRow[]> {
+  const res =
+    typeof emailOrUserId === "number"
+      ? await env.DB.prepare("SELECT * FROM audit_logs WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?")
+          .bind(emailOrUserId, limit)
+          .all()
+      : await env.DB.prepare("SELECT * FROM audit_logs WHERE email = ? ORDER BY created_at DESC, id DESC LIMIT ?")
+          .bind(emailOrUserId, limit)
+          .all();
+  return res.results as unknown as AuditLogRow[];
 }
 
 export async function getUserBySessionTokenHash(env: Env, tokenHash: string): Promise<SessionUserRow | null> {

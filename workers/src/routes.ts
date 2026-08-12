@@ -24,6 +24,8 @@ import {
   deleteSession,
   getUserKeys,
   deleteApiKey,
+  appendAuditLog,
+  getAuditLogs,
   type ApiKeyRecord,
 } from "./lib/db";
 import {
@@ -255,6 +257,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       const user = await createUser(env, email, passwordHash, name ?? undefined);
       const token = newSessionToken();
       await createUserSession(env, token, user.id);
+      await appendAuditLog(env, { userId: user.id, email: user.email, action: "auth.signup" });
       const res = jsonResponse(201, {
         success: true,
         user: { id: user.id, email: user.email, name: user.name },
@@ -282,6 +285,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
     const token = newSessionToken();
     await createUserSession(env, token, user.id);
+    await appendAuditLog(env, { userId: user.id, email: user.email, action: "auth.login" });
     const res = jsonResponse(200, {
       success: true,
       user: { id: user.id, email: user.email, name: user.name },
@@ -294,6 +298,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (method !== "POST") return notFound(request);
     const sessionUser = await getSessionUser(request, env);
     if (sessionUser) {
+      await appendAuditLog(env, { userId: sessionUser.id, email: sessionUser.email, action: "auth.logout" });
       await deleteSession(env, sessionUser.tokenHash);
     }
     const res = jsonResponse(200, { success: true });
@@ -309,6 +314,16 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     }
     const keys = await getUserKeys(env, sessionUser.id);
     return jsonResponse(200, { id: sessionUser.id, email: sessionUser.email, name: sessionUser.name, keys });
+  }
+
+  if (pathname === "/api/v1/auth/audit") {
+    if (method !== "GET") return notFound(request);
+    const sessionUser = await getSessionUser(request, env);
+    if (!sessionUser) {
+      return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
+    }
+    const rows = await getAuditLogs(env, sessionUser.id);
+    return jsonResponse(200, { success: true, count: rows.length, data: rows });
   }
 
   if (pathname === "/api/v1/analyze") {
@@ -397,6 +412,14 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
     try {
       const newKey = await createApiKey(env, email, tier, sessionUser?.id ?? null);
+      if (sessionUser) {
+        await appendAuditLog(env, {
+          userId: sessionUser.id,
+          email: sessionUser.email,
+          action: "keys.generate",
+          detail: `tier=${tier}`,
+        });
+      }
       return jsonResponse(200, { success: true, message: "API Key provisioned successfully", data: newKey });
     } catch (err) {
       return jsonResponse(500, { error: "Key Generation Failed", message: errMessage(err) });
@@ -418,6 +441,12 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (result === "forbidden") {
       return jsonResponse(403, { error: "Forbidden", message: "This API key does not belong to you." });
     }
+    await appendAuditLog(env, {
+      userId: sessionUser.id,
+      email: sessionUser.email,
+      action: "keys.revoke",
+      detail: `key_id=${id}`,
+    });
     return jsonResponse(200, { success: true, message: "API key revoked." });
   }
 
@@ -596,6 +625,14 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     // Free tier requires no credit card
     if (tier === "free") {
       const keyData = await createApiKey(env, email, "free", sessionUser?.id ?? null);
+      if (sessionUser) {
+        await appendAuditLog(env, {
+          userId: sessionUser.id,
+          email: sessionUser.email,
+          action: "keys.generate",
+          detail: "tier=free (checkout)",
+        });
+      }
       return jsonResponse(200, {
         success: true,
         free_tier: true,

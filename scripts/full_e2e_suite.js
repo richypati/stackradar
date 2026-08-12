@@ -253,6 +253,20 @@ async function isVisible(page, selector) {
 // STAGE 7: Developer Portal & Interactive Sandbox
 // ------------------------------------------------------------------
 async function stage7Dashboard(page) {
+  // The dashboard is auth-gated: establish a session first via the new auth
+  // endpoint so the client-side gate sees /auth/me return 200 and lets us in.
+  const sessionEmail = `e2e_${Date.now()}@stackradar.io`;
+  const signup = await page.evaluate(async (email) => {
+    const r = await fetch('/api/v1/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ email, password: 'pw-12345678', name: 'E2E User' })
+    });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  }, sessionEmail);
+  await assert(signup.status === 201, 7, `Dashboard signup failed (HTTP ${signup.status}): ${JSON.stringify(signup.body)}`);
+
   const res = await page.goto(`${BASE_URL}/dashboard.html`, { waitUntil: 'networkidle2', timeout: 45000 });
   await assert(res.status() < 400, 7, `Dashboard page returned HTTP ${res.status()}`);
   await page.waitForSelector('#sandbox-form', { timeout: 15000 });

@@ -12,6 +12,10 @@ const {
   getOrCreateSandboxKey,
   logRequest,
   getSystemStats,
+  getKeyUsage,
+  getRecentRequests,
+  getLatencyTrend,
+  getWebhookLogs,
   logVisitor,
   getRecentVisitors,
   purgeOldVisitors,
@@ -20,7 +24,9 @@ const {
   getTrackedDomains,
   getUserByEmail,
   createUser,
-  deleteSession
+  deleteSession,
+  appendAuditLog,
+  getAuditLogs
 } = require('./lib/db');
 const {
   hashPassword,
@@ -146,6 +152,7 @@ app.post('/api/v1/auth/signup', (req, res) => {
     const passwordHash = hashPassword(password);
     const user = createUser(email, passwordHash, name);
     const token = newUserSession(user.id);
+    appendAuditLog({ userId: user.id, email: user.email, action: 'auth.signup' });
     setSessionCookie(res, token);
     return res.status(201).json({ success: true, user: { id: user.id, email: user.email, name: user.name } });
   } catch (err) {
@@ -166,6 +173,7 @@ app.post('/api/v1/auth/login', (req, res) => {
   }
 
   const token = newUserSession(user.id);
+  appendAuditLog({ userId: user.id, email: user.email, action: 'auth.login' });
   setSessionCookie(res, token);
   return res.json({ success: true, user: { id: user.id, email: user.email, name: user.name } });
 });
@@ -173,6 +181,7 @@ app.post('/api/v1/auth/login', (req, res) => {
 app.post('/api/v1/auth/logout', (req, res) => {
   const sessionUser = getSessionUser(req);
   if (sessionUser) {
+    appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'auth.logout' });
     deleteSession(sessionUser.tokenHash);
   }
   clearSessionCookie(res);
@@ -186,6 +195,15 @@ app.get('/api/v1/auth/me', (req, res) => {
   }
   const keys = getUserKeys(sessionUser.id);
   return res.json({ id: sessionUser.id, email: sessionUser.email, name: sessionUser.name, keys });
+});
+
+app.get('/api/v1/auth/audit', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  const rows = getAuditLogs(sessionUser.id, 50);
+  return res.json({ success: true, count: rows.length, data: rows });
 });
 
 // ----------------------------------------------------
@@ -271,6 +289,9 @@ app.post('/api/v1/keys/generate', (req, res) => {
 
   try {
     const newKey = createApiKey(email, tier, sessionUser ? sessionUser.id : null);
+    if (sessionUser) {
+      appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'keys.generate', detail: `tier=${tier}` });
+    }
     res.json({
       success: true,
       message: 'API Key provisioned successfully',
@@ -298,6 +319,7 @@ app.delete('/api/v1/keys/:id', (req, res) => {
   if (result === 'forbidden') {
     return res.status(403).json({ error: 'Forbidden', message: 'This API key does not belong to you.' });
   }
+  appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'keys.revoke', detail: `key_id=${id}` });
   return res.json({ success: true, message: 'API key revoked.' });
 });
 
@@ -426,6 +448,22 @@ app.get('/api/v1/system/stats', authenticateApiKey, (req, res) => {
   res.json({ success: true, data: getSystemStats() });
 });
 
+app.get('/api/v1/system/usage', authenticateApiKey, (req, res) => {
+  res.json({ success: true, data: getKeyUsage() });
+});
+
+app.get('/api/v1/system/requests', authenticateApiKey, (req, res) => {
+  res.json({ success: true, data: getRecentRequests(50) });
+});
+
+app.get('/api/v1/system/latency', authenticateApiKey, (req, res) => {
+  res.json({ success: true, data: getLatencyTrend() });
+});
+
+app.get('/api/v1/system/webhooks', authenticateApiKey, (req, res) => {
+  res.json({ success: true, data: getWebhookLogs(20) });
+});
+
 const { generateKeyActivationEmail, createStripeCheckoutSession, verifyWebhookSignature } = require('./lib/payments');
 
 // Dynamic Stripe Checkout Session Creator
@@ -440,6 +478,9 @@ app.post('/api/v1/checkout/session', async (req, res) => {
   // Free Tier requires no credit card
   if (tier === 'free') {
     const keyData = createApiKey(email, 'free', sessionUser ? sessionUser.id : null);
+    if (sessionUser) {
+      appendAuditLog({ userId: sessionUser.id, email: sessionUser.email, action: 'keys.generate', detail: 'tier=free (checkout)' });
+    }
     return res.json({
       success: true,
       free_tier: true,
