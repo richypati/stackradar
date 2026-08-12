@@ -28,6 +28,14 @@ function webhookReq() {
   });
 }
 
+function forgotReq(email: string, ip = "127.0.0.1") {
+  return new Request("https://example.com/api/v1/auth/forgot", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-forwarded-for": ip },
+    body: JSON.stringify({ email }),
+  });
+}
+
 async function seedRateLimit(scope: string, count: number, windowStart: number) {
   await env.DB.prepare("INSERT INTO rate_limits (scope, count, window_start) VALUES (?, ?, ?)")
     .bind(scope, count, windowStart)
@@ -164,5 +172,36 @@ describe("rate limiting", () => {
     const body = (await res.json()) as { free_tier: boolean; key_provisioned: string };
     expect(body.free_tier).toBe(true);
     expect(body.key_provisioned.startsWith("sr_live_")).toBe(true);
+  });
+
+  test("forgot: low volume succeeds (5/min per IP, 200s preserved)", async () => {
+    const ip = "203.0.113.50";
+    for (let i = 0; i < 5; i++) {
+      const res = await handleApi(forgotReq(`rl-forgot-${i}@test.io`, ip), apiEnv(), fakeCtx());
+      expect(res.status).toBe(200, `forgot #${i} should be allowed within the 5/min limit`);
+      expect((await res.json()) as { success: boolean }).toEqual({ success: true });
+    }
+  });
+
+  test("forgot: 6 rapid calls -> at least one 429 (email-spam throttle)", async () => {
+    const ip = "198.51.100.61";
+    let saw429 = false;
+    for (let i = 0; i < 6; i++) {
+      const res = await handleApi(forgotReq(`rl-forgot-spam-${i}@test.io`, ip), apiEnv(), fakeCtx());
+      if (res.status === 429) {
+        saw429 = true;
+        expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
+        break;
+      }
+      expect(res.status).toBe(200);
+    }
+    expect(saw429).toBe(true);
+  });
+
+  test("forgot returns 429 when the IP is pre-seeded over the limit", async () => {
+    await seedRateLimit("auth:forgot:203.0.113.90", 5, Date.now());
+    const res = await handleApi(forgotReq("blocked@test.io", "203.0.113.90"), apiEnv(), fakeCtx());
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ error: "Too Many Requests" });
   });
 });

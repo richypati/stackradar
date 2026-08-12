@@ -242,12 +242,26 @@ async function testSystem() {
   });
 
   await test('static pages serve 200 HTML', async () => {
-    for (const p of ['/', '/dashboard.html', '/docs.html', '/batch.html', '/radar.html', '/alerts.html']) {
+    for (const p of ['/', '/dashboard.html', '/docs.html', '/batch.html', '/radar.html', '/alerts.html', '/verify.html', '/reset.html']) {
       const res = await fetch(`${BASE_URL}${p}`);
       assert.strictEqual(res.status, 200, `${p} should be 200`);
       const ct = res.headers.get('content-type') || '';
       assert.ok(ct.includes('text/html'), `${p} should be HTML (got ${ct})`);
     }
+  });
+
+  await test('verify.html and reset.html carry the expected form/container ids', async () => {
+    const verifyHtml = await (await fetch(`${BASE_URL}/verify.html`)).text();
+    assert.ok(verifyHtml.includes('id="verify-result"'), 'verify.html should include the verify-result container');
+    assert.ok(verifyHtml.includes('/api/v1/auth/verify'), 'verify.html should call the verify endpoint');
+    assert.ok(verifyHtml.includes('/dashboard.html'), 'verify.html should link to the dashboard');
+
+    const resetHtml = await (await fetch(`${BASE_URL}/reset.html`)).text();
+    assert.ok(resetHtml.includes('id="reset-form"'), 'reset.html should include the reset-form container');
+    assert.ok(resetHtml.includes('id="reset-password-input"'), 'reset.html should include the password input');
+    assert.ok(resetHtml.includes('minlength="8"'), 'reset.html password input should enforce min 8');
+    assert.ok(resetHtml.includes('/api/v1/auth/reset'), 'reset.html should POST to the reset endpoint');
+    assert.ok(resetHtml.includes('/?auth=1'), 'reset.html should link back to sign-in');
   });
 
   await test('favicon.ico redirects to SVG favicon', async () => {
@@ -1825,6 +1839,29 @@ async function testRateLimit() {
         }
       }
       assert.ok(saw429, 'expected at least one 429 after exceeding the login limit');
+    } finally {
+      await stopServer();
+      await startServer();
+    }
+  });
+
+  await test('forgot: 6 rapid calls return at least one 429, low volume stays 200', async () => {
+    // Fresh server -> the forgot limiter (5/min per IP) starts at zero. The
+    // throttle must cover valid AND invalid emails so it cannot be used to
+    // probe for accounts or spam a known inbox.
+    await stopServer();
+    await startServer();
+    try {
+      for (let i = 0; i < 5; i++) {
+        const res = await jpost('/api/v1/auth/forgot', { email: `rl-forgot-${i}_${Date.now()}@test.io` });
+        assert.strictEqual(res.status, 200, `forgot #${i} should be allowed within the 5/min limit`);
+        const json = await res.json();
+        assert.strictEqual(json.success, true, 'allowed forgot calls should still return 200 + success');
+      }
+      const blocked = await jpost('/api/v1/auth/forgot', { email: 'rl-forgot-over@test.io' });
+      assert.strictEqual(blocked.status, 429);
+      const json = await blocked.json();
+      assert.strictEqual(json.error, 'Too Many Requests', '429 body should name the error');
     } finally {
       await stopServer();
       await startServer();

@@ -80,6 +80,9 @@ const HOUR_MS = 60 * 60 * 1000;
 const KEY_GENERATION_RATE_MAX = 20;
 const WEBHOOK_RATE_MAX = 50;
 const LOGIN_RATE_MAX = 10;
+// Password-reset email spam: 5 requests / min per IP. Throttles valid AND
+// invalid requests alike so the endpoint's uniform 200 cannot be probed.
+const FORGOT_RATE_MAX = 5;
 
 // OIDC SSO state: a single in-flight authorization (per isolate). The state is
 // minted by the login route and must be echoed back by the IdP on the callback.
@@ -421,18 +424,30 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
   }
 
   // POST /api/v1/auth/forgot — request a password reset. Always returns 200
-  // (even for unknown emails / unverified accounts) so the endpoint cannot be
-  // used to enumerate accounts. A token is only minted for existing + verified
-  // users and delivered via email; the raw token is never exposed in the body.
+  // (even for unknown emails / unverified accounts / mailer failures) so the
+  // endpoint cannot be used to enumerate accounts. A token is only minted for
+  // existing + verified users and delivered via email; the raw token is never
+  // exposed in the body. The route is rate limited per IP (5/min) so it cannot
+  // be farmed to spam a known inbox or probe for accounts.
   if (pathname === "/api/v1/auth/forgot") {
     if (method !== "POST") return notFound(request);
+    if (!(await checkRateLimit(env, `auth:forgot:${requestIp(request)}`, FORGOT_RATE_MAX, 60_000))) {
+      return rateLimited();
+    }
     const body = await readJson(request);
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     if (email && email.includes("@")) {
-      const user = await getUserByEmail(env, email);
-      if (user && user.email_verified === 1) {
-        const { token } = await createPasswordResetToken(env, user.id);
-        await sendPasswordResetEmail(env, { to: user.email, token, origin: url.origin });
+      try {
+        const user = await getUserByEmail(env, email);
+        if (user && user.email_verified === 1) {
+          const { token } = await createPasswordResetToken(env, user.id);
+          await sendPasswordResetEmail(env, { to: user.email, token, origin: url.origin });
+        }
+      } catch (err) {
+        // A delivery failure must never diverge the response for a valid user
+        // from the unknown/unverified paths (mirrors the Express fire-and-forget
+        // behavior): the endpoint always answers 200.
+        console.error("[forgot] password reset delivery failed:", errMessage(err));
       }
     }
     return jsonResponse(200, { success: true });

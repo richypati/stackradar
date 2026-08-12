@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verify Your Email | StackRadar</title>
+  <meta name="description" content="Confirm your email address to finish setting up your StackRadar account.">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container flex-between">
+      <a href="/" class="logo">
+        <span class="logo-icon">📡</span>
+        <span class="logo-text">Stack<strong>Radar</strong></span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/badges.html">Badges</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html" class="btn btn-secondary btn-sm">Developer Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" style="padding: 4rem 1.5rem; max-width: 640px;">
+
+    <section class="card" style="padding: 2rem; text-align: center;">
+      <div id="verify-result" style="display: none;"></div>
+
+      <div id="verify-loading">
+        <span class="status-badge" style="margin-bottom: 1rem; display: inline-block;">VERIFYING</span>
+        <h1>Confirming your email…</h1>
+        <p style="color: var(--text-muted); margin-top: 0.5rem;">Please wait a moment while we check your verification link.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-links">
+        <a href="/">Home Scanner</a>
+        <a href="/radar.html">Visitor Radar</a>
+        <a href="/alerts.html">Competitor Alerts</a>
+        <a href="/batch.html">Batch CSV Export</a>
+        <a href="/badges.html">Badges</a>
+        <a href="/docs.html">API Docs</a>
+        <a href="/dashboard.html">Developer Portal</a>
+      </div>
+      <p style="text-align: center; color: var(--text-dim); font-size: 0.85rem;">
+        © 2026 StackRadar Inc. Autonomous B2B Data & Intelligence Engine.
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var result = document.getElementById('verify-result');
+      var loading = document.getElementById('verify-loading');
+
+      function showLoading() {
+        if (loading) loading.style.display = 'block';
+        if (result) result.style.display = 'none';
+      }
+      function showResult(html) {
+        if (loading) loading.style.display = 'none';
+        if (result) { result.innerHTML = html; result.style.display = 'block'; }
+      }
+
+      function renderSuccess() {
+        showResult(
+          '<span class="status-badge online" style="margin-bottom: 1rem; display: inline-block;">VERIFIED</span>' +
+          '<h1>Email verified</h1>' +
+          '<p style="color: var(--text-muted); margin: 0.75rem 0 1.5rem;">Your account is confirmed — head to the dashboard to grab an API key and start scanning.</p>' +
+          '<a href="/dashboard.html" class="btn btn-primary">Go to the dashboard</a>'
+        );
+      }
+
+      function renderError(message) {
+        showResult(
+          '<span class="status-badge" style="background: rgba(239, 68, 68, 0.15); color: var(--danger); margin-bottom: 1rem; display: inline-block;">VERIFICATION FAILED</span>' +
+          '<h1>We could not verify your email</h1>' +
+          '<p style="color: var(--text-muted); margin: 0.75rem 0 1.5rem;">' + (message || 'The verification link is invalid or has already been used.') + '</p>' +
+          '<p style="font-size: 0.9rem; color: var(--text-dim); margin-bottom: 1.5rem;">The link may have expired. Create a new account with the same email to receive a fresh verification link, or reach out to support for help.</p>' +
+          '<a href="/" class="btn btn-secondary">Back to home</a>'
+        );
+      }
+
+      var token = new URLSearchParams(window.location.search).get('token');
+      if (!token) {
+        renderError('A verification token is missing from the URL.');
+        return;
+      }
+
+      fetch('/api/v1/auth/verify?token=' + encodeURIComponent(token))
+        .then(function (res) {
+          return res.json().catch(function () { return { error: 'Invalid response' }; }).then(function (json) {
+            return { status: res.status, json: json };
+          });
+        })
+        .then(function (r) {
+          if (r.status === 200 && r.json.success) {
+            renderSuccess();
+          } else {
+            renderError(r.json.message || r.json.error);
+          }
+        })
+        .catch(function () {
+          renderError('Network error — please try again.');
+        });
+    })();
+  </script>
+</body>
+</html>

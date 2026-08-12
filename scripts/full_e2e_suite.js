@@ -302,6 +302,21 @@ async function stage7Dashboard(page) {
   await page.waitForSelector('#auth-modal', { timeout: 15000 });
   await assert(await isVisible(page, '#auth-modal'), 7, 'Auth modal should open on /?auth=1');
   log('   ✓ Auth modal opens for a logged-out visitor (?auth=1)');
+
+  // Password-reset email links land on reset.html / verify.html, which must
+  // load and carry the elements the email flows depend on.
+  const resetRes = await page.goto(`${BASE_URL}/reset.html?token=${'ab'.repeat(32)}`, { waitUntil: 'networkidle2', timeout: 45000 });
+  await assert(resetRes.status() < 400, 7, `reset.html returned HTTP ${resetRes.status()}`);
+  await page.waitForSelector('#reset-form', { timeout: 15000 });
+  await page.waitForSelector('#reset-password-input', { timeout: 15000 });
+  const pwMin = await page.$eval('#reset-password-input', el => el.getAttribute('minlength'));
+  await assert(pwMin === '8', 7, `reset password input should enforce minlength=8 (got ${pwMin})`);
+  log('   ✓ reset.html loads with the reset form and password field');
+
+  const verifyRes = await page.goto(`${BASE_URL}/verify.html`, { waitUntil: 'networkidle2', timeout: 45000 });
+  await assert(verifyRes.status() < 400, 7, `verify.html returned HTTP ${verifyRes.status()}`);
+  await page.waitForSelector('#verify-result', { timeout: 15000 });
+  log('   ✓ verify.html loads with its result container');
 }
 
 // ------------------------------------------------------------------

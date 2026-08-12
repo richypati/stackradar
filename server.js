@@ -100,6 +100,15 @@ const loginLimiter = rateLimit({
   message: { error: 'Too Many Requests', message: 'Too many login attempts. Try again in a minute.' }
 });
 
+// Password-reset requests are rate limited per IP (5 / min). The endpoint always
+// returns 200 regardless of the email, so this limiter is what stops it from
+// being farmed to spam a known inbox or probe for registered addresses.
+const forgotLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  message: { error: 'Too Many Requests', message: 'Too many password reset requests. Try again in a minute.' }
+});
+
 app.use('/api/v1/analyze', apiLimiter);
 app.use('/api/v1/keys/generate', keyGenerationLimiter);
 app.use('/api/v1/integrations/hubspot', keyGenerationLimiter);
@@ -107,6 +116,7 @@ app.use('/api/v1/integrations/salesforce', keyGenerationLimiter);
 app.use('/api/v1/checkout/session', keyGenerationLimiter);
 app.use('/api/webhooks/checkout', webhookLimiter);
 app.use('/api/v1/auth/login', loginLimiter);
+app.use('/api/v1/auth/forgot', forgotLimiter);
 
 // Authentication & Quota Middleware for API
 function authenticateApiKey(req, res, next) {
@@ -238,14 +248,20 @@ app.get('/api/v1/auth/verify', (req, res) => {
 // (even for unknown emails / unverified accounts) so the endpoint cannot be
 // used to enumerate accounts. A token is only minted for existing + verified
 // users and delivered via email; the raw token is never exposed in the body.
+// Mail delivery is fire-and-forget: a throwing mailer must never turn a valid
+// user's request into a 500 while unknown emails get 200.
 app.post('/api/v1/auth/forgot', (req, res) => {
   const { email: rawEmail } = req.body || {};
   const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
   if (email && email.includes('@')) {
-    const user = getUserByEmail(email);
-    if (user && user.email_verified === 1) {
-      const { token } = createPasswordResetToken(user.id);
-      sendPasswordResetEmail(process.env, { to: user.email, token, origin: `${req.protocol}://${req.get('host')}` });
+    try {
+      const user = getUserByEmail(email);
+      if (user && user.email_verified === 1) {
+        const { token } = createPasswordResetToken(user.id);
+        sendPasswordResetEmail(process.env, { to: user.email, token, origin: `${req.protocol}://${req.get('host')}` });
+      }
+    } catch (err) {
+      console.error('[forgot] password reset delivery failed:', err.message);
     }
   }
   return res.json({ success: true });
