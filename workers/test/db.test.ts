@@ -223,3 +223,126 @@ describe("auth routes", () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe("key ownership (accounts)", () => {
+  const BASE = "https://stackradar.stackradarapp.workers.dev";
+
+  async function signupCookie(email: string): Promise<string> {
+    const res = await SELF.fetch(`${BASE}/api/v1/auth/signup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: "pw-12345678", name: "Owner" }),
+    });
+    expect(res.status).toBe(201);
+    const token = res.headers.get("set-cookie")!.split(";")[0].split("=")[1];
+    return `sr_session=${token}`;
+  }
+
+  async function generateKey(email: string, cookie?: string) {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (cookie) headers.cookie = cookie;
+    const res = await SELF.fetch(`${BASE}/api/v1/keys/generate`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ email }),
+    });
+    return res;
+  }
+
+  async function keyIdFor(rawKey: string): Promise<number> {
+    const row = (await env.DB.prepare("SELECT id FROM api_keys WHERE key = ?").bind(rawKey).first()) as { id: number };
+    expect(row).toBeTruthy();
+    return row.id;
+  }
+
+  it("generate with a session links the key to that user and it appears in /me", async () => {
+    const email = `own-${Date.now()}@test.io`;
+    const cookie = await signupCookie(email);
+    const gen = await generateKey("attacker@evil.io", cookie);
+    expect(gen.status).toBe(200);
+    const genJson = (await gen.json()) as { data: { key: string; user_email: string } };
+    expect(genJson.data.user_email).toBe(email);
+
+    const me = await SELF.fetch(`${BASE}/api/v1/auth/me`, { headers: { cookie } });
+    expect(me.status).toBe(200);
+    const json = (await me.json()) as {
+      id: number;
+      keys: Array<{ id: number; key: string; tier: string; quota: number; current_usage: number; created_at: string }>;
+    };
+    expect(json.keys.length).toBeGreaterThanOrEqual(1);
+    const expectedId = await keyIdFor(genJson.data.key);
+    const linked = json.keys.find((k) => k.id === expectedId);
+    expect(linked).toBeTruthy();
+    expect(linked!.key.startsWith("sr_live_")).toBe(true);
+    expect(linked!.key).not.toBe(genJson.data.key);
+  });
+
+  it("revoking an owned key works (DELETE /api/v1/keys/:id)", async () => {
+    const email = `rev-${Date.now()}@test.io`;
+    const cookie = await signupCookie(email);
+    const gen = await generateKey(email, cookie);
+    const genJson = (await gen.json()) as { data: { key: string } };
+    const id = await keyIdFor(genJson.data.key);
+
+    const del = await SELF.fetch(`${BASE}/api/v1/keys/${id}`, { method: "DELETE", headers: { cookie } });
+    expect(del.status).toBe(200);
+    const delJson = (await del.json()) as { success: boolean };
+    expect(delJson.success).toBe(true);
+
+    const gone = await env.DB.prepare("SELECT id FROM api_keys WHERE id = ?").bind(id).first();
+    expect(gone).toBeNull();
+  });
+
+  it("revoking another user's key returns 403", async () => {
+    const emailA = `roa-${Date.now()}@test.io`;
+    const emailB = `rob-${Date.now()}@test.io`;
+    const cookieA = await signupCookie(emailA);
+    const cookieB = await signupCookie(emailB);
+
+    const gen = await generateKey(emailA, cookieA);
+    const genJson = (await gen.json()) as { data: { key: string } };
+    const id = await keyIdFor(genJson.data.key);
+
+    const del = await SELF.fetch(`${BASE}/api/v1/keys/${id}`, { method: "DELETE", headers: { cookie: cookieB } });
+    expect(del.status).toBe(403);
+  });
+
+  it("revoking without a session returns 401", async () => {
+    const del = await SELF.fetch(`${BASE}/api/v1/keys/999`, { method: "DELETE" });
+    expect(del.status).toBe(401);
+  });
+
+  it("revoking an unknown key id returns 404", async () => {
+    const cookie = await signupCookie(`nf-${Date.now()}@test.io`);
+    const del = await SELF.fetch(`${BASE}/api/v1/keys/999999`, { method: "DELETE", headers: { cookie } });
+    expect(del.status).toBe(404);
+  });
+
+  it("generate without a session still works as legacy (body email)", async () => {
+    const email = `legacy-${Date.now()}@test.io`;
+    const gen = await generateKey(email);
+    expect(gen.status).toBe(200);
+    const genJson = (await gen.json()) as { data: { key: string; user_email: string } };
+    expect(genJson.data.user_email).toBe(email);
+    const row = (await env.DB.prepare("SELECT user_id FROM api_keys WHERE key = ?").bind(genJson.data.key).first()) as {
+      user_id: number | null;
+    };
+    expect(row.user_id).toBeNull();
+  });
+
+  it("alerts/track attributes owner to the session user when logged in", async () => {
+    const email = `track-${Date.now()}@test.io`;
+    const cookie = await signupCookie(email);
+    const track = await SELF.fetch(`${BASE}/api/v1/alerts/track`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie },
+      body: JSON.stringify({ domain: "session-owned.example.com", email: "spoofed@evil.io" }),
+    });
+    expect(track.status).toBe(200);
+    const row = (await env.DB.prepare(
+      "SELECT user_email, owner_email FROM tracked_domains WHERE domain = ?"
+    ).bind("session-owned.example.com").first()) as { user_email: string; owner_email: string };
+    expect(row.owner_email).toBe(email);
+    expect(row.user_email).toBe(email);
+  });
+});

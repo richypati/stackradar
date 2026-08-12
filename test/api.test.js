@@ -531,6 +531,125 @@ async function testAuth() {
 }
 
 // ------------------------------------------------------------------
+// 8c. Per-account API key ownership
+// ------------------------------------------------------------------
+async function testKeyOwnership() {
+  console.log('\n▶ 8c. Per-account API key ownership (/api/v1/keys)');
+  const password = 'pw-12345678';
+
+  async function signupLogin(email) {
+    const signup = await jpost('/api/v1/auth/signup', { email, password, name: 'Owner' });
+    assert.strictEqual(signup.status, 201);
+    const cookie = signup.headers.get('set-cookie');
+    assert.ok(cookie && cookie.includes('sr_session='), 'signup should set the sr_session cookie');
+    return cookie;
+  }
+
+  async function keyIdFor(rawKey) {
+    const conn = new Database(TEST_DB);
+    const row = conn.prepare('SELECT id FROM api_keys WHERE key = ?').get(rawKey);
+    conn.close();
+    assert.ok(row, 'generated key should exist in the DB');
+    return row.id;
+  }
+
+  await test('generate with a session links the key to the signed-in user and it appears in /me', async () => {
+    const email = `own_${Date.now()}@test.io`;
+    const cookie = await signupLogin(email);
+    const gen = await jpost('/api/v1/keys/generate', { email: 'attacker@evil.io', tier: 'free' }, { cookie });
+    assert.strictEqual(gen.status, 200);
+    const genJson = await gen.json();
+    assert.strictEqual(genJson.data.user_email, email, 'session email should win over the body email');
+
+    const me = await fetch(`${BASE_URL}/api/v1/auth/me`, { headers: { cookie } });
+    assert.strictEqual(me.status, 200);
+    const json = await me.json();
+    assert.ok(Array.isArray(json.keys), '/me should include a keys array');
+    assert.ok(json.keys.length >= 1, '/me keys should be non-empty after generate-with-session');
+    const id = await keyIdFor(genJson.data.key);
+    const linked = json.keys.find(k => k.id === id);
+    assert.ok(linked, 'the generated key should be listed in /me keys');
+    assert.ok(linked.key.startsWith('sr_live_'), 'keys should be masked, not the raw key');
+    assert.notStrictEqual(linked.key, genJson.data.key, 'the raw key must never be returned');
+    assert.ok(Number.isFinite(linked.quota), 'keys should include quota');
+    assert.ok(Number.isFinite(linked.current_usage), 'keys should include current_usage');
+    assert.ok(linked.created_at, 'keys should include created_at');
+  });
+
+  await test('owner can revoke their own key', async () => {
+    const email = `rev_${Date.now()}@test.io`;
+    const cookie = await signupLogin(email);
+    const gen = await jpost('/api/v1/keys/generate', { email, tier: 'free' }, { cookie });
+    const genJson = await gen.json();
+    const id = await keyIdFor(genJson.data.key);
+
+    const del = await fetch(`${BASE_URL}/api/v1/keys/${id}`, { method: 'DELETE', headers: { cookie } });
+    assert.strictEqual(del.status, 200);
+    const delJson = await del.json();
+    assert.strictEqual(delJson.success, true);
+
+    const conn = new Database(TEST_DB);
+    const gone = conn.prepare('SELECT id FROM api_keys WHERE id = ?').get(id);
+    conn.close();
+    assert.strictEqual(gone, undefined, 'the key row should be deleted');
+  });
+
+  await test('revoking another user key returns 403', async () => {
+    const emailA = `roa_${Date.now()}@test.io`;
+    const emailB = `rob_${Date.now()}@test.io`;
+    const cookieA = await signupLogin(emailA);
+    const cookieB = await signupLogin(emailB);
+
+    const gen = await jpost('/api/v1/keys/generate', { email: emailA, tier: 'free' }, { cookie: cookieA });
+    const genJson = await gen.json();
+    const id = await keyIdFor(genJson.data.key);
+
+    const del = await fetch(`${BASE_URL}/api/v1/keys/${id}`, { method: 'DELETE', headers: { cookie: cookieB } });
+    assert.strictEqual(del.status, 403);
+    const conn = new Database(TEST_DB);
+    const still = conn.prepare('SELECT id FROM api_keys WHERE id = ?').get(id);
+    conn.close();
+    assert.ok(still, 'the other user cannot delete the key');
+  });
+
+  await test('revoking without a session returns 401', async () => {
+    const del = await fetch(`${BASE_URL}/api/v1/keys/999`, { method: 'DELETE' });
+    assert.strictEqual(del.status, 401);
+  });
+
+  await test('revoking an unknown key id returns 404', async () => {
+    const cookie = await signupLogin(`nf_${Date.now()}@test.io`);
+    const del = await fetch(`${BASE_URL}/api/v1/keys/999999`, { method: 'DELETE', headers: { cookie } });
+    assert.strictEqual(del.status, 404);
+  });
+
+  await test('generate without a session still works as legacy (body email)', async () => {
+    const email = `legacy_${Date.now()}@test.io`;
+    const gen = await jpost('/api/v1/keys/generate', { email, tier: 'free' });
+    assert.strictEqual(gen.status, 200);
+    const genJson = await gen.json();
+    assert.strictEqual(genJson.data.user_email, email);
+    const conn = new Database(TEST_DB);
+    const row = conn.prepare('SELECT user_id FROM api_keys WHERE key = ?').get(genJson.data.key);
+    conn.close();
+    assert.strictEqual(row.user_id, null, 'legacy (no-session) keys have no user_id');
+  });
+
+  await test('alerts/track attributes owner to the session user when logged in', async () => {
+    const email = `track_${Date.now()}@test.io`;
+    const cookie = await signupLogin(email);
+    const track = await jpost('/api/v1/alerts/track', { domain: 'session-owned.example.com', email: 'spoofed@evil.io' }, { cookie });
+    assert.strictEqual(track.status, 200);
+    const conn = new Database(TEST_DB);
+    const row = conn.prepare('SELECT user_email, owner_email FROM tracked_domains WHERE domain = ?').get('session-owned.example.com');
+    conn.close();
+    assert.ok(row, 'tracked domain should exist');
+    assert.strictEqual(row.owner_email, email, 'owner should come from the session');
+    assert.strictEqual(row.user_email, email, 'user_email should come from the session');
+  });
+}
+
+// ------------------------------------------------------------------
 // 9. SVG badge
 // ------------------------------------------------------------------
 async function testBadge() {
@@ -894,6 +1013,7 @@ async function main() {
     await testBatch();
     await testVisitors();
     await testAuth();
+    await testKeyOwnership();
     await testAlerts();
     await testBadge();
     await testWebhookTrigger();

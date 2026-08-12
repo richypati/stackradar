@@ -11,3 +11,5 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id INTEGER NOT NULL,
   expires_at DATETIME NOT NULL
 );
+
+ALTER TABLE api_keys ADD COLUMN user_id INTEGER;

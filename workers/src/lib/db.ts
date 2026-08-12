@@ -19,6 +19,7 @@ export interface ApiKeyRecord {
   email?: string;
   quota?: number;
   resetAt?: string;
+  user_id?: number | null;
 }
 
 export interface CachedDomain {
@@ -158,14 +159,14 @@ export async function incrementKeyUsage(env: Env, key: string): Promise<void> {
     .run();
 }
 
-export async function createApiKey(env: Env, email: string, tier: string = "free"): Promise<ApiKeyRecord> {
+export async function createApiKey(env: Env, email: string, tier: string = "free", userId?: number | null): Promise<ApiKeyRecord> {
   const quota = TIER_QUOTAS[tier] || TIER_QUOTAS.free;
   const key = generateKeyString();
   const resetAt = getNextResetDate();
   await env.DB.prepare(
-    `INSERT INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at)
-     VALUES (?, ?, ?, ?, 0, ?)`
-  ).bind(email, key, tier, quota, resetAt).run();
+    `INSERT INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at, user_id)
+     VALUES (?, ?, ?, ?, 0, ?, ?)`
+  ).bind(email, key, tier, quota, resetAt, userId ?? null).run();
   return {
     user_email: email,
     email,
@@ -176,7 +177,37 @@ export async function createApiKey(env: Env, email: string, tier: string = "free
     current_usage: 0,
     reset_at: resetAt,
     resetAt,
+    user_id: userId ?? null,
   };
+}
+
+export interface UserKeyRow {
+  id: number;
+  key: string;
+  tier: string;
+  quota: number;
+  current_usage: number;
+  created_at: string;
+}
+
+export async function getUserKeys(env: Env, userId: number): Promise<UserKeyRow[]> {
+  const res = await env.DB.prepare(
+    `SELECT id, substr(key, 1, 8) || '…' as key, tier, monthly_quota as quota, current_usage, created_at
+     FROM api_keys WHERE user_id = ? ORDER BY created_at DESC`
+  )
+    .bind(userId)
+    .all();
+  return res.results as unknown as UserKeyRow[];
+}
+
+export async function deleteApiKey(env: Env, id: number, userId: number): Promise<"ok" | "not_found" | "forbidden"> {
+  const row = (await env.DB.prepare("SELECT user_id FROM api_keys WHERE id = ?").bind(id).first()) as {
+    user_id: number | null;
+  } | null;
+  if (!row) return "not_found";
+  if (row.user_id !== userId) return "forbidden";
+  await env.DB.prepare("DELETE FROM api_keys WHERE id = ?").bind(id).run();
+  return "ok";
 }
 
 export async function getOrCreateSandboxKey(env: Env): Promise<ApiKeyRecord> {

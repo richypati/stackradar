@@ -22,6 +22,8 @@ import {
   createUser,
   createSession,
   deleteSession,
+  getUserKeys,
+  deleteApiKey,
   type ApiKeyRecord,
 } from "./lib/db";
 import {
@@ -305,7 +307,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (!sessionUser) {
       return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
     }
-    return jsonResponse(200, { id: sessionUser.id, email: sessionUser.email, name: sessionUser.name });
+    const keys = await getUserKeys(env, sessionUser.id);
+    return jsonResponse(200, { id: sessionUser.id, email: sessionUser.email, name: sessionUser.name, keys });
   }
 
   if (pathname === "/api/v1/analyze") {
@@ -384,7 +387,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
       return rateLimited();
     }
     const body = await readJson(request);
-    const email = body.email as string | undefined;
+    const sessionUser = await getSessionUser(request, env);
+    const email = sessionUser ? sessionUser.email : (body.email as string | undefined);
     const tier = (body.tier as string) ?? "free";
 
     if (!email || !email.includes("@")) {
@@ -392,11 +396,29 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     }
 
     try {
-      const newKey = await createApiKey(env, email, tier);
+      const newKey = await createApiKey(env, email, tier, sessionUser?.id ?? null);
       return jsonResponse(200, { success: true, message: "API Key provisioned successfully", data: newKey });
     } catch (err) {
       return jsonResponse(500, { error: "Key Generation Failed", message: errMessage(err) });
     }
+  }
+
+  const keyDeleteMatch = pathname.match(/^\/api\/v1\/keys\/(\d+)$/);
+  if (keyDeleteMatch) {
+    if (method !== "DELETE") return notFound(request);
+    const sessionUser = await getSessionUser(request, env);
+    if (!sessionUser) {
+      return jsonResponse(401, { error: "Unauthorized", message: "Not logged in." });
+    }
+    const id = Number(keyDeleteMatch[1]);
+    const result = await deleteApiKey(env, id, sessionUser.id);
+    if (result === "not_found") {
+      return jsonResponse(404, { error: "Not Found", message: "API key not found." });
+    }
+    if (result === "forbidden") {
+      return jsonResponse(403, { error: "Forbidden", message: "This API key does not belong to you." });
+    }
+    return jsonResponse(200, { success: true, message: "API key revoked." });
   }
 
   if (pathname === "/api/v1/keys/verify") {
@@ -478,7 +500,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     if (method !== "POST") return notFound(request);
     const body = await readJson(request);
     const domain = body.domain as string | undefined;
-    const email = (body.email as string) ?? "demo@stackradar.io";
+    const sessionUser = await getSessionUser(request, env);
+    const email = sessionUser ? sessionUser.email : ((body.email as string) ?? "demo@stackradar.io");
     const webhookUrl = (body.webhook_url as string) || undefined;
 
     if (!domain) {
@@ -487,7 +510,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
     try {
       const normalized = domain.trim();
-      await addTrackedDomain(env, email, normalized, webhookUrl);
+      await addTrackedDomain(env, email, normalized, webhookUrl, sessionUser ? sessionUser.email : undefined);
       try {
         await checkTrackedDomainForChanges(env, email, normalized);
       } catch (err) {
@@ -562,7 +585,8 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
   if (pathname === "/api/v1/checkout/session") {
     if (method !== "POST") return notFound(request);
     const body = await readJson(request);
-    const email = body.email as string | undefined;
+    const sessionUser = await getSessionUser(request, env);
+    const email = sessionUser ? sessionUser.email : (body.email as string | undefined);
     const tier = body.tier as string | undefined;
 
     if (!email || !email.includes("@")) {
@@ -571,7 +595,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
 
     // Free tier requires no credit card
     if (tier === "free") {
-      const keyData = await createApiKey(env, email, "free");
+      const keyData = await createApiKey(env, email, "free", sessionUser?.id ?? null);
       return jsonResponse(200, {
         success: true,
         free_tier: true,

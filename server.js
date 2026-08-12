@@ -7,6 +7,8 @@ const {
   getApiKey,
   incrementKeyUsage,
   createApiKey,
+  getUserKeys,
+  deleteApiKey,
   getOrCreateSandboxKey,
   logRequest,
   getSystemStats,
@@ -182,7 +184,8 @@ app.get('/api/v1/auth/me', (req, res) => {
   if (!sessionUser) {
     return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
   }
-  return res.json({ id: sessionUser.id, email: sessionUser.email, name: sessionUser.name });
+  const keys = getUserKeys(sessionUser.id);
+  return res.json({ id: sessionUser.id, email: sessionUser.email, name: sessionUser.name, keys });
 });
 
 // ----------------------------------------------------
@@ -259,13 +262,15 @@ app.post('/api/v1/batch/analyze', authenticateApiKey, async (req, res) => {
 
 // Key Provisioning Endpoint
 app.post('/api/v1/keys/generate', (req, res) => {
-  const { email, tier = 'free' } = req.body;
+  const sessionUser = getSessionUser(req);
+  const { email: bodyEmail, tier = 'free' } = req.body;
+  const email = sessionUser ? sessionUser.email : bodyEmail;
   if (!email || !email.includes('@')) {
     return res.status(400).json({ error: 'Bad Request', message: 'Valid email address is required.' });
   }
 
   try {
-    const newKey = createApiKey(email, tier);
+    const newKey = createApiKey(email, tier, sessionUser ? sessionUser.id : null);
     res.json({
       success: true,
       message: 'API Key provisioned successfully',
@@ -274,6 +279,26 @@ app.post('/api/v1/keys/generate', (req, res) => {
   } catch (err) {
     res.status(500).json({ error: 'Key Generation Failed', message: err.message });
   }
+});
+
+// Owner-only key revocation
+app.delete('/api/v1/keys/:id', (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Not logged in.' });
+  }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    return res.status(404).json({ error: 'Not Found', message: 'API key not found.' });
+  }
+  const result = deleteApiKey(id, sessionUser.id);
+  if (result === 'not_found') {
+    return res.status(404).json({ error: 'Not Found', message: 'API key not found.' });
+  }
+  if (result === 'forbidden') {
+    return res.status(403).json({ error: 'Forbidden', message: 'This API key does not belong to you.' });
+  }
+  return res.json({ success: true, message: 'API key revoked.' });
 });
 
 // Key Verification & Status
@@ -348,13 +373,15 @@ app.delete('/api/v1/privacy/visitors', (req, res) => {
 
 // Competitor Tracking & Alerts API
 app.post('/api/v1/alerts/track', (req, res) => {
-  const { domain, email = 'demo@stackradar.io' } = req.body;
+  const sessionUser = getSessionUser(req);
+  const { domain } = req.body;
+  const email = sessionUser ? sessionUser.email : (req.body.email || 'demo@stackradar.io');
   if (!domain) {
     return res.status(400).json({ error: 'Bad Request', message: 'Domain string is required.' });
   }
 
   try {
-    addTrackedDomain(email, domain.trim());
+    addTrackedDomain(email, domain.trim(), sessionUser ? sessionUser.email : undefined);
     res.json({ success: true, message: `Now tracking competitor domain: ${domain}` });
   } catch (err) {
     res.status(500).json({ error: 'Tracking Failed', message: err.message });
@@ -403,14 +430,16 @@ const { generateKeyActivationEmail, createStripeCheckoutSession, verifyWebhookSi
 
 // Dynamic Stripe Checkout Session Creator
 app.post('/api/v1/checkout/session', async (req, res) => {
-  const { email, tier } = req.body;
+  const sessionUser = getSessionUser(req);
+  const { email: bodyEmail, tier } = req.body;
+  const email = sessionUser ? sessionUser.email : bodyEmail;
   if (!email || !email.includes('@')) {
     return res.status(400).json({ error: 'Bad Request', message: 'Valid email address is required.' });
   }
 
   // Free Tier requires no credit card
   if (tier === 'free') {
-    const keyData = createApiKey(email, 'free');
+    const keyData = createApiKey(email, 'free', sessionUser ? sessionUser.id : null);
     return res.json({
       success: true,
       free_tier: true,
