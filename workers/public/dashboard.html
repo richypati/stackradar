@@ -119,6 +119,46 @@
       </div>
     </section>
 
+    <!-- Organizations & Team -->
+    <section class="card" style="margin-top: 2.5rem;">
+      <div class="flex-between align-center" style="margin-bottom: 1.5rem; gap: 1rem; flex-wrap: wrap;">
+        <div>
+          <h2>Organizations & Team</h2>
+          <p>Create organizations, invite teammates, and scope your API keys to a team.</p>
+        </div>
+        <span id="active-org-badge" class="status-badge online" style="display: none;"></span>
+      </div>
+
+      <div id="active-org-note" style="color: var(--text-dim); font-size: 0.85rem; margin-bottom: 1.2rem;">
+        No active org — keys generated will not be org-scoped.
+      </div>
+
+      <form id="org-create-form" style="margin-bottom: 1.5rem; display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;">
+        <input type="text" id="org-name-input" placeholder="Org name (e.g. Acme Corp)" style="flex: 1; min-width: 220px; background: #050810; border: 1px solid var(--border-color); color: #fff; padding: 0.6rem 0.8rem; border-radius: 6px; font-size: 0.9rem;">
+        <button type="submit" id="org-create-btn" class="btn btn-primary">+ Create Org</button>
+      </form>
+
+      <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; margin-bottom: 0.5rem;">My Organizations</div>
+      <div id="org-list">
+        <div style="color: var(--text-dim); padding: 0.5rem 0;">Loading organizations…</div>
+      </div>
+
+      <div id="org-invite-wrap" style="display: none; margin-top: 1.5rem; border-top: 1px solid var(--border-color); padding-top: 1.2rem;">
+        <div id="org-invite-context" style="font-size: 0.85rem; color: var(--text-muted); font-weight: 600; margin-bottom: 0.5rem;"></div>
+        <div id="org-invite-members-only" style="display: none; color: var(--text-dim); font-size: 0.85rem;">Members only — ask an admin to invite.</div>
+        <form id="org-invite-form" style="display: none; flex-wrap: wrap; gap: 0.6rem; align-items: center;">
+          <input type="email" id="org-invite-email" placeholder="teammate@example.com" style="flex: 1; min-width: 220px; background: #050810; border: 1px solid var(--border-color); color: #fff; padding: 0.6rem 0.8rem; border-radius: 6px; font-size: 0.9rem;">
+          <select id="org-invite-role" style="background: #050810; border: 1px solid var(--border-color); color: #fff; padding: 0.6rem 0.8rem; border-radius: 6px; font-size: 0.9rem;">
+            <option value="owner">owner</option>
+            <option value="admin">admin</option>
+            <option value="member" selected>member</option>
+          </select>
+          <button type="submit" id="org-invite-btn" class="btn btn-secondary">Invite</button>
+        </form>
+        <div id="org-invite-error" style="display: none; color: var(--danger); font-size: 0.85rem; margin-top: 0.5rem;"></div>
+      </div>
+    </section>
+
     <!-- Live System Status Tables -->
     <section class="card" style="margin-top: 2.5rem;">
       <div class="flex-between align-center" style="margin-bottom: 1.5rem;">

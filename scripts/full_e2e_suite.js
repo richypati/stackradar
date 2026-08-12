@@ -296,6 +296,23 @@ async function stage7Dashboard(page) {
   });
   await assert(signOut, 7, 'Dashboard should expose a Sign out action for the logged-in user');
 
+  // Organizations & Team UI: the org management controls render on the dashboard.
+  await assert(await isVisible(page, '#org-name-input'), 7, 'Org name input should be visible on the dashboard');
+  await assert(await isVisible(page, '#org-create-btn'), 7, 'Org create button should be visible on the dashboard');
+  await assert(await isVisible(page, '#org-list'), 7, 'Org list container should be visible on the dashboard');
+
+  // Creating an org through the UI refreshes the list and surfaces the new org.
+  const orgName = `E2E Org ${Date.now()}`;
+  await page.type('#org-name-input', orgName);
+  await page.click('#org-create-btn');
+  await page.waitForFunction((name) => {
+    const list = document.querySelector('#org-list');
+    return list && (list.textContent || '').includes(name);
+  }, { timeout: 15000 }, orgName);
+  const orgRowText = await page.$eval('#org-list', el => el.textContent || '');
+  await assert(orgRowText.includes('owner'), 7, 'Newly created org row should show the owner role badge');
+  log('   ✓ Org created through the dashboard UI and listed with owner role');
+
   // A logged-out visitor is bounced to /?auth=1, which must open the login/signup modal.
   // The sr_session cookie is HttpOnly, so JS cannot delete it — sign out through
   // the real logout endpoint (revokes the session and clears the cookie) so the

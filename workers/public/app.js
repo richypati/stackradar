@@ -5,9 +5,328 @@ document.addEventListener('DOMContentLoaded', () => {
   initSandboxForm();
   initModalCheckoutForm();
   initDashboardPage();
+  initOrgManagement();
   loadSystemStats();
   loadDashboardData();
 });
+
+// ------------------------------------------------------------------
+// Organizations & Team (v6.4.0)
+// ------------------------------------------------------------------
+let activeOrgId = null;
+let activeOrgRole = null;
+let orgNameMap = {};
+let orgRoleMap = {};
+
+// Same-origin session fetch with the dashboard's 401 → login bounce. All org
+// endpoints are gated by the HttpOnly sr_session cookie, so `credentials` must
+// be same-origin (the browser default) and every 401 means the session died.
+async function orgFetch(path, options = {}) {
+  const opts = { ...options, credentials: 'same-origin' };
+  if (opts.body && !opts.headers) opts.headers = { 'Content-Type': 'application/json' };
+  const res = await fetch(path, opts);
+  if (res.status === 401) {
+    window.location.replace('/?auth=1');
+    throw new Error('Session expired');
+  }
+  return res;
+}
+
+function initOrgManagement() {
+  const list = document.getElementById('org-list');
+  if (!list) return;
+
+  // Mirrors dashboard-auth.js: an anonymous buyer returning from Stripe lands
+  // on /dashboard.html?session_id=... and must not be bounced by a 401 fetch.
+  if (new URLSearchParams(window.location.search).has('session_id')) return;
+
+  const createForm = document.getElementById('org-create-form');
+  if (createForm) createForm.addEventListener('submit', createOrgSubmit);
+  const inviteForm = document.getElementById('org-invite-form');
+  if (inviteForm) inviteForm.addEventListener('submit', submitOrgInvite);
+
+  loadOrgs();
+}
+
+async function loadOrgs() {
+  const list = document.getElementById('org-list');
+  if (!list) return;
+  try {
+    const res = await orgFetch('/api/v1/orgs');
+    const orgs = await res.json();
+    const rows = Array.isArray(orgs) ? orgs : [];
+    orgNameMap = {};
+    orgRoleMap = {};
+    rows.forEach(o => {
+      orgNameMap[o.org_id] = o.name;
+      orgRoleMap[o.org_id] = o.role;
+    });
+    if (rows.length === 0) {
+      list.innerHTML = '<div style="color: var(--text-dim); padding: 0.5rem 0;">No organizations yet — create one above.</div>';
+    } else {
+      list.innerHTML = rows.map(renderOrgRow).join('');
+      bindOrgRowEvents();
+    }
+  } catch (err) {
+    if (err && err.message === 'Session expired') return;
+    list.innerHTML = '<div style="color: var(--danger); padding: 0.5rem 0;">Failed to load organizations.</div>';
+  }
+  await loadActiveOrgIndicator();
+}
+
+function renderOrgRow(org) {
+  return `
+    <div class="org-row" style="border: 1px solid var(--border-color); border-radius: 8px; padding: 0.8rem 1rem; margin-bottom: 0.7rem;">
+      <div class="flex-between align-center" style="gap: 1rem; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 0.7rem;">
+          <strong style="color: #fff;">${escHtml(org.name)}</strong>
+          <span class="tech-tag">${escHtml(org.role)}</span>
+          <span id="active-tag-${org.org_id}" class="active-tag" style="display: none; font-size: 0.75rem; color: var(--accent); font-weight: 700;">● active</span>
+        </div>
+        <div style="display: flex; gap: 0.5rem;">
+          <button type="button" class="btn btn-secondary btn-sm" data-activate-org="${org.org_id}">Activate</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-toggle-org="${org.org_id}">Members / Keys</button>
+        </div>
+      </div>
+      <div id="org-details-${org.org_id}" style="display: none; margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--border-color);"></div>
+    </div>`;
+}
+
+function bindOrgRowEvents() {
+  document.querySelectorAll('[data-activate-org]').forEach(btn => {
+    btn.addEventListener('click', () => activateOrg(Number(btn.dataset.activateOrg), btn));
+  });
+  document.querySelectorAll('[data-toggle-org]').forEach(btn => {
+    btn.addEventListener('click', () => toggleOrgDetails(Number(btn.dataset.toggleOrg), btn));
+  });
+  document.querySelectorAll('[data-activate-org]').forEach(btn => {
+    const tag = document.getElementById(`active-tag-${btn.dataset.activateOrg}`);
+    if (tag) tag.style.display = String(activeOrgId) === btn.dataset.activateOrg ? 'inline' : 'none';
+  });
+}
+
+async function activateOrg(orgId, btn) {
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Activating…';
+  try {
+    const res = await orgFetch(`/api/v1/orgs/${orgId}/activate`, { method: 'POST' });
+    const json = await res.json().catch(() => null);
+    if (res.ok) {
+      activeOrgId = orgId;
+      activeOrgRole = orgRoleMap[orgId] || null;
+      showToast(`Org “${orgNameMap[orgId] || `#${orgId}`}” activated`, 'success');
+      await loadOrgs();
+    } else {
+      showToast((json && json.message) || 'Failed to activate org', 'error');
+    }
+  } catch (err) {
+    if (!err || err.message !== 'Session expired') showToast(err.message || 'Failed to activate org', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+async function toggleOrgDetails(orgId, btn) {
+  const panel = document.getElementById(`org-details-${orgId}`);
+  if (!panel) return;
+  const isHidden = panel.style.display === 'none' || !panel.style.display;
+  if (!isHidden) {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'block';
+  panel.innerHTML = '<div style="color: var(--text-dim); font-size: 0.85rem;">Loading members & keys…</div>';
+  btn.disabled = true;
+  try {
+    const [membersRes, keysRes] = await Promise.all([
+      orgFetch(`/api/v1/orgs/${orgId}/members`),
+      orgFetch(`/api/v1/orgs/${orgId}/keys`)
+    ]);
+    const members = await membersRes.json().catch(() => null);
+    const keys = await keysRes.json().catch(() => null);
+    panel.innerHTML = renderOrgDetails(orgId, members, keys);
+  } catch (err) {
+    if (!err || err.message !== 'Session expired') {
+      panel.innerHTML = '<div style="color: var(--danger); font-size: 0.85rem;">Failed to load org details.</div>';
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderOrgDetails(orgId, members, keys) {
+  const membersList = Array.isArray(members) && members.length > 0
+    ? members.map(m => `
+        <div class="flex-between align-center" style="padding: 0.4rem 0; border-bottom: 1px solid var(--border-color);">
+          <div>
+            <strong>${escHtml(m.name || m.email)}</strong>
+            <div style="color: var(--text-dim); font-size: 0.8rem;">${escHtml(m.email)}</div>
+          </div>
+          <span class="tech-tag">${escHtml(m.role)}</span>
+        </div>`).join('')
+    : '<div style="color: var(--text-dim); padding: 0.4rem 0; font-size: 0.85rem;">No members yet.</div>';
+
+  const keysList = Array.isArray(keys) && keys.length > 0
+    ? keys.map(k => `
+        <div class="flex-between align-center" style="padding: 0.4rem 0; border-bottom: 1px solid var(--border-color);">
+          <div style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--secondary); word-break: break-all;">${escHtml(k.key)}</div>
+          <span class="tech-tag">${escHtml(k.tier)}</span>
+        </div>`).join('')
+    : '<div style="color: var(--text-dim); padding: 0.4rem 0; font-size: 0.85rem;">No org keys yet.</div>';
+
+  return `
+    <div class="grid grid-2" style="gap: 1.5rem;">
+      <div>
+        <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; margin-bottom: 0.4rem;">Members</div>
+        ${membersList}
+      </div>
+      <div>
+        <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; margin-bottom: 0.4rem;">Org Keys (masked)</div>
+        ${keysList}
+      </div>
+    </div>`;
+}
+
+async function refreshActiveOrgDetails() {
+  const panel = document.getElementById(`org-details-${activeOrgId}`);
+  if (!panel || panel.style.display === 'none') return;
+  try {
+    const [membersRes, keysRes] = await Promise.all([
+      orgFetch(`/api/v1/orgs/${activeOrgId}/members`),
+      orgFetch(`/api/v1/orgs/${activeOrgId}/keys`)
+    ]);
+    const members = await membersRes.json().catch(() => null);
+    const keys = await keysRes.json().catch(() => null);
+    panel.innerHTML = renderOrgDetails(activeOrgId, members, keys);
+  } catch (err) {
+    // Session expiry handled by the 401 bounce; ignore anything else here.
+  }
+}
+
+async function loadActiveOrgIndicator() {
+  const badge = document.getElementById('active-org-badge');
+  if (!badge) return;
+  const note = document.getElementById('active-org-note');
+  try {
+    const res = await orgFetch('/api/v1/auth/me');
+    const me = await res.json().catch(() => null);
+    const orgId = me && me.org_id != null ? me.org_id : null;
+    activeOrgId = orgId;
+    activeOrgRole = orgRoleMap[orgId] || null;
+    if (orgId != null) {
+      const name = orgNameMap[orgId];
+      badge.style.display = 'inline-flex';
+      badge.textContent = name ? `Active org: ${name} (#${orgId})` : `Active org: #${orgId}`;
+      if (note) note.style.display = 'none';
+    } else {
+      badge.style.display = 'none';
+      badge.textContent = '';
+      if (note) note.style.display = 'block';
+    }
+    bindOrgRowEvents();
+    renderInvitePanel();
+  } catch (err) {
+    if (err && err.message === 'Session expired') return;
+    if (note) note.style.display = 'block';
+  }
+}
+
+function renderInvitePanel() {
+  const wrap = document.getElementById('org-invite-wrap');
+  if (!wrap) return;
+  if (activeOrgId == null) {
+    wrap.style.display = 'none';
+    return;
+  }
+  const isAdmin = activeOrgRole === 'owner' || activeOrgRole === 'admin';
+  const membersOnly = document.getElementById('org-invite-members-only');
+  const form = document.getElementById('org-invite-form');
+  const context = document.getElementById('org-invite-context');
+  if (membersOnly) membersOnly.style.display = isAdmin ? 'none' : 'block';
+  if (form) form.style.display = isAdmin ? 'flex' : 'none';
+  if (context) {
+    const name = orgNameMap[activeOrgId];
+    context.textContent = name ? `Invite a member to “${name}”:` : `Invite a member to org #${activeOrgId}:`;
+  }
+  wrap.style.display = 'block';
+}
+
+async function createOrgSubmit(e) {
+  e.preventDefault();
+  const input = document.getElementById('org-name-input');
+  const btn = document.getElementById('org-create-btn');
+  const name = (input.value || '').trim();
+  if (!name) {
+    showToast('Enter an org name', 'error');
+    return;
+  }
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Creating…';
+  try {
+    const res = await orgFetch('/api/v1/orgs', {
+      method: 'POST',
+      body: JSON.stringify({ name })
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok) {
+      input.value = '';
+      showToast(`Org “${json && json.name ? json.name : name}” created`, 'success');
+      await loadOrgs();
+    } else {
+      showToast((json && json.message) || 'Failed to create org', 'error');
+    }
+  } catch (err) {
+    if (!err || err.message !== 'Session expired') showToast(err.message || 'Failed to create org', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+async function submitOrgInvite(e) {
+  e.preventDefault();
+  if (activeOrgId == null) return;
+  const emailInput = document.getElementById('org-invite-email');
+  const roleSelect = document.getElementById('org-invite-role');
+  const errorEl = document.getElementById('org-invite-error');
+  const btn = document.getElementById('org-invite-btn');
+  const email = (emailInput.value || '').trim();
+  const role = roleSelect.value;
+
+  if (errorEl) { errorEl.textContent = ''; errorEl.style.display = 'none'; }
+  if (!email || !email.includes('@')) {
+    if (errorEl) { errorEl.textContent = 'A valid email address is required.'; errorEl.style.display = 'block'; }
+    return;
+  }
+
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = 'Inviting…';
+  try {
+    const res = await orgFetch(`/api/v1/orgs/${activeOrgId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ email, role })
+    });
+    const json = await res.json().catch(() => null);
+    const msg = json && json.message;
+    if (res.ok) {
+      emailInput.value = '';
+      showToast(`Invited ${json && json.email ? json.email : email} as ${role}`, 'success');
+      await refreshActiveOrgDetails();
+    } else {
+      if (errorEl) { errorEl.textContent = msg || 'Invite failed.'; errorEl.style.display = 'block'; }
+    }
+  } catch (err) {
+    if (err && err.message === 'Session expired') return;
+    if (errorEl) { errorEl.textContent = err.message || 'Invite failed.'; errorEl.style.display = 'block'; }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
 
 // 1. Hero Live Scanner Handler
 function initHeroScanner() {
