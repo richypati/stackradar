@@ -333,7 +333,7 @@ async function testSeo() {
     assert.ok(html.includes('example.com'), 'report should contain the domain');
     assert.ok(html.includes('StackRadar'), 'report should be branded');
     assert.ok(html.includes('Next.js') && html.includes('Web Framework'), 'report should render tech badges');
-    assert.ok(html.includes('Header Check (92/100)'), 'report should render the header-check grade');
+    assert.ok(html.includes('Header Check') && html.includes('(92/100)'), 'report should render the header-check grade + score');
     assert.ok(html.includes('HTTP header inspection (not a penetration test)'), 'report should render the honest header-inspection label');
     assert.ok(html.includes('https://stackradar.io/report/example.com'), 'report should include canonical url');
     assert.ok(!html.includes('Report Generation Error'), 'report should not contain error text');

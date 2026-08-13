@@ -202,7 +202,8 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
       <div class="report-hero-side">
         <div class="grade-box grade-${gradeClass}">
           <div class="grade-letter">${grade}</div>
-          <div class="grade-label">Header Check (${analysis.security_audit.score}/100)</div>
+          <div class="grade-label">Header Check</div>
+          <div class="grade-score">(${analysis.security_audit.score}/100)</div>
         </div>
         <a class="badge-link" href="${baseUrl}/api/v1/badge/${domain}.svg" title="SVG trust badge for this domain">SVG badge ↗</a>
       </div>
