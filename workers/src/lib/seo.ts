@@ -15,6 +15,16 @@ export interface SecurityAudit {
 export interface TechStackItem {
   name: string;
   category: string;
+  confidence?: string;
+  estimated_cost?: number;
+}
+
+export interface ReportBudgetModel {
+  estimated_total_usd?: number;
+  tier?: string;
+  confidence?: "low" | "medium" | "high";
+  method?: string;
+  disclaimer?: string;
 }
 
 export interface ReportAnalysis {
@@ -24,10 +34,12 @@ export interface ReportAnalysis {
   security_audit: SecurityAudit;
   response_time_ms: number;
   status: string;
+  http_status?: number;
   analyzed_at: string;
   tech_count: number;
   estimated_monthly_spend: string;
   budget_tier: string;
+  budget_model?: ReportBudgetModel;
 }
 
 export interface ExportAnalysisRow {
@@ -90,24 +102,45 @@ export function escapeHTML(str: string): string {
 export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = 'http://localhost:3000'): string {
   const domain = escapeHTML(analysis.domain);
   const serverHeader = escapeHTML(analysis.server_header || 'Hidden');
-  
+  const status = escapeHTML(analysis.status || 'online');
+  const grade = escapeHTML(analysis.security_audit.grade || 'A+');
+  const gradeClass = grade.toLowerCase().replace('+', '-plus');
+  const spend = escapeHTML(analysis.estimated_monthly_spend || '$0 / mo');
+  const tier = escapeHTML(analysis.budget_tier || 'Bootstrap');
+
+  // budget_model is additive (v6.3.0); fall back for cached/legacy payloads.
+  const budget: Partial<ReportBudgetModel> = analysis.budget_model || {};
+  const confidence = budget.confidence || 'low';
+  const confidenceClass = confidence === 'high' ? 'conf-high' : confidence === 'medium' ? 'conf-medium' : 'conf-low';
+  const disclaimer = escapeHTML(
+    budget.disclaimer || 'Estimated from a public signature catalog; not a verified spend figure.',
+  );
+  const method = escapeHTML(budget.method || 'catalog_estimate');
+
   const techStackDescription = analysis.tech_stack.length > 0
     ? analysis.tech_stack.map(t => escapeHTML(t.name)).join(', ')
     : 'No public client-side framework detected or headers hidden for privacy.';
 
   const techBadges = analysis.tech_stack.length > 0
-    ? analysis.tech_stack.map(t => `<span class="tech-tag"><span class="tech-icon">⚡</span> ${escapeHTML(t.name)} <small>(${escapeHTML(t.category)})</small></span>`).join('')
+    ? analysis.tech_stack.map(t => {
+        const cost = t.estimated_cost || 0;
+        const costChip = cost > 0 ? `<span class="cost-chip">$${cost}/mo</span>` : '';
+        const conf = t.confidence === 'high' ? 'conf-high' : t.confidence === 'medium' ? 'conf-medium' : 'conf-low';
+        return `<span class="tech-tag"><span class="conf-dot ${conf}" title="confidence: ${escapeHTML(t.confidence || 'medium')}"></span>${escapeHTML(t.name)} <small>${escapeHTML(t.category || '')}</small>${costChip}</span>`;
+      }).join('')
     : '<div class="no-tech">No public client-side framework detected or headers hidden for privacy.</div>';
 
-  const securityChecks = analysis.security_audit.checks.map(c => `
+  const securityChecks = analysis.security_audit.checks.map(c => {
+    const icon = c.status === 'pass' ? '✓' : c.status === 'warning' ? '⚠' : '✕';
+    return `
     <div class="check-item ${escapeHTML(c.status)}">
-      <span class="status-indicator"></span>
+      <span class="status-indicator">${icon}</span>
       <div>
         <strong>${escapeHTML(c.name)}</strong>
         <p>${escapeHTML(c.detail)}</p>
       </div>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -158,56 +191,103 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
     </div>
   </header>
 
-  <main class="container report-container">
-    <div class="report-header">
-      <div class="domain-meta">
-        <span class="status-badge ${analysis.status}">${analysis.status.toUpperCase()}</span>
-        <h1>${domain}</h1>
-        <p class="subtext">Analyzed ${new Date(analysis.analyzed_at).toLocaleDateString()} • Latency: <strong>${analysis.response_time_ms}ms</strong> • Server: <code>${analysis.server_header}</code></p>
+  <main class="report-container">
+    <!-- Hero -->
+    <section class="card report-hero">
+      <div class="report-hero-main">
+        <span class="status-badge ${status}">${status.toUpperCase()}</span>
+        <h1 class="report-domain">${domain}</h1>
+        <p class="report-sub">Analyzed ${new Date(analysis.analyzed_at).toLocaleDateString()} · Latency <strong>${analysis.response_time_ms}ms</strong> · Server <code>${serverHeader}</code></p>
       </div>
-      <div style="display: flex; gap: 1rem; align-items: center;">
-        <div style="background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.3); padding: 0.8rem 1.2rem; border-radius: 8px; text-align: right;">
-          <div style="font-size: 1.3rem; font-weight: 800; color: #a78bfa;">${analysis.estimated_monthly_spend || '$0 / mo'}</div>
-          <div style="font-size: 0.75rem; color: #94a3b8;">Est. Tech Budget: ${analysis.budget_tier || 'Bootstrap'}</div>
-        </div>
-        <div class="grade-box grade-${analysis.security_audit.grade.toLowerCase().replace('+', '-plus')}">
-          <div class="grade-letter">${analysis.security_audit.grade}</div>
+      <div class="report-hero-side">
+        <div class="grade-box grade-${gradeClass}">
+          <div class="grade-letter">${grade}</div>
           <div class="grade-label">Header Check (${analysis.security_audit.score}/100)</div>
         </div>
+        <a class="badge-link" href="${baseUrl}/api/v1/badge/${domain}.svg" title="SVG trust badge for this domain">SVG badge ↗</a>
       </div>
-    </div>
+    </section>
+
+    <!-- Key stats band -->
+    <section class="report-stats">
+      <div class="stat-card">
+        <div class="stat-icon">⚡</div>
+        <div class="stat-value">${analysis.response_time_ms}<span class="stat-unit">ms</span></div>
+        <div class="stat-label">Response time</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🌐</div>
+        <div class="stat-value">${analysis.http_status}</div>
+        <div class="stat-label">HTTP status</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">🧩</div>
+        <div class="stat-value">${analysis.tech_count}</div>
+        <div class="stat-label">Technologies</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value stat-money">${spend}</div>
+        <div class="stat-label">Est. budget / mo</div>
+      </div>
+    </section>
 
     <div class="grid grid-2 gap-lg">
+      <!-- Detected tech -->
       <section class="card">
-        <h2>Detected Technologies (${analysis.tech_count})</h2>
+        <div class="card-head">
+          <h2>Detected Technologies</h2>
+          <span class="count-pill">${analysis.tech_count}</span>
+        </div>
         <div class="tech-grid">
           ${techBadges}
         </div>
       </section>
 
+      <!-- Budget model (transparent) -->
       <section class="card">
-        <h2>HTTP Header Inspection</h2>
-        <p class="subtext">${escapeHTML(analysis.security_audit.label || '')}</p>
-        <div class="checks-list">
-          ${securityChecks}
+        <div class="card-head">
+          <h2>Estimated Monthly Spend</h2>
+          <span class="confidence-pill ${confidenceClass}">${confidence} confidence</span>
         </div>
+        <div class="budget-total">${spend}</div>
+        <div class="budget-tier">${tier}</div>
+        <p class="budget-note">${disclaimer}</p>
+        <p class="budget-method">Method: ${method} · ${analysis.tech_count} detection signal${analysis.tech_count === 1 ? '' : 's'}</p>
       </section>
     </div>
 
+    <!-- Security inspection -->
+    <section class="card">
+      <div class="card-head">
+        <h2>HTTP Header Inspection</h2>
+        <span class="grade-chip grade-${gradeClass}">Grade ${grade}</span>
+      </div>
+      <p class="subtext">${escapeHTML(analysis.security_audit.label || 'HTTP header inspection (not a penetration test)')}</p>
+      <div class="checks-list">
+        ${securityChecks}
+      </div>
+    </section>
+
+    <!-- API callout -->
     <section class="card api-callout-card">
-      <div class="flex-between align-center">
+      <div class="flex-between align-center callout-row">
         <div>
           <h3>Query ${domain} Programmatically</h3>
           <p>Retrieve this real-time JSON payload instantly via our low-latency B2B REST API.</p>
         </div>
         <a href="/dashboard.html" class="btn btn-secondary">Get API Credentials</a>
       </div>
-      <pre class="code-block"><code>curl -X POST "${baseUrl}/api/v1/analyze" \\
+      <div class="code-wrap">
+        <button type="button" class="copy-btn" onclick="copyReportCode(this)" title="Copy curl command">Copy</button>
+        <pre class="code-block"><code>curl -X POST "${baseUrl}/api/v1/analyze" \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"domain": "${domain}"}'</code></pre>
+      </div>
     </section>
 
+    <!-- Compare -->
     <section class="card popular-links">
       <h3>Compare Other Popular Domains</h3>
       <div class="domain-chips">
@@ -221,6 +301,21 @@ export function generateReportHTML(analysis: ReportAnalysis, baseUrl: string = '
       <p>© ${new Date().getFullYear()} StackRadar Inc. Autonomous B2B Micro-Intelligence Engine.</p>
     </div>
   </footer>
+
+  <script>
+    function copyReportCode(btn) {
+      const code = btn.parentElement.querySelector('code');
+      if (!code) return;
+      const text = code.textContent.trim() + '\\n';
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => {
+        btn.textContent = 'Copied ✓';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      }).catch(() => {
+        btn.textContent = 'Select & copy manually';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 2500);
+      });
+    }
+  </script>
 </body>
 </html>`;
 }

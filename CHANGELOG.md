@@ -4,6 +4,13 @@ All notable changes to the StackRadar Autonomous B2B SaaS platform are documente
 
 ---
 
+## [v6.4.3] - 2026-08-13 (Report Page UI/UX)
+
+### Changed
+- **Redesigned the SEO report page** (`/report/:domain`): a hero with the domain + grade + SVG-badge link, a 4-stat key-stats band (latency, HTTP status, tech count, est. budget), a transparent "Estimated Monthly Spend" card (confidence pill + disclaimer + method), tech badges with confidence dots and per-tech cost chips, styled pass/warning/fail header-inspection checks, and a one-click **Copy** button on the curl snippet. Fully responsive.
+
+---
+
 ## [v6.4.2] - 2026-08-12 (Frontend XSS Sweep)
 
 ### Security
