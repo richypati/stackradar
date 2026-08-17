@@ -38,6 +38,13 @@ import {
   getOrgKeys,
   setSessionOrg,
   ORG_ROLES,
+  createFeedback,
+  getFeedback,
+  listFeedback,
+  setFeedbackStatus,
+  type FeedbackType,
+  type FeedbackSeverity,
+  type FeedbackStatus,
   type ApiKeyRecord,
 } from "./lib/db";
 import {
@@ -1280,6 +1287,77 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
   if (pathname === "/api/v1/integrations/salesforce") {
     if (method !== "POST") return notFound(request);
     return handleIntegrationPush(request, env, "salesforce");
+  }
+
+  // ----- Feedback inbox (CS PRD slice 1): webhook/portal-first intake -----
+  const FEEDBACK_TYPES: FeedbackType[] = ["bug", "request", "question", "billing", "praise"];
+  const FEEDBACK_SEVERITIES: FeedbackSeverity[] = ["P0", "P1", "P2", "P3"];
+
+  if (pathname === "/api/v1/feedback") {
+    if (method !== "POST") return notFound(request);
+    // Optional auth: a valid key attributes the submission; anonymous webhook
+    // intake is allowed so portal/CS can submit without a key. Never hard-blocks.
+    let authRecord: ApiKeyRecord | null = null;
+    const auth = await authenticateApiKey(request, env);
+    if (auth.ok) authRecord = auth.record;
+
+    const body = await readJson(request);
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    if (!message) {
+      return jsonResponse(400, { error: "Bad Request", message: 'Field "message" is required.' });
+    }
+    const type = (typeof body.type === "string" && FEEDBACK_TYPES.includes(body.type as FeedbackType))
+      ? (body.type as FeedbackType)
+      : "question";
+    const severity = (typeof body.severity === "string" && FEEDBACK_SEVERITIES.includes(body.severity as FeedbackSeverity))
+      ? (body.severity as FeedbackSeverity)
+      : "P2";
+
+    const record = await createFeedback(env, {
+      org_id: authRecord?.org_id ?? null,
+      user_email: authRecord?.user_email ?? (typeof body.user_email === "string" ? body.user_email : null),
+      source: typeof body.source === "string" && body.source ? body.source : "webhook",
+      type,
+      severity,
+      message,
+    });
+
+    const escalated = severity === "P0";
+    return jsonResponse(201, {
+      success: true,
+      feedback: record,
+      triage: { owner: record.owner, priority: record.priority },
+      escalated,
+      // Operational hook for CS/Dev: P0s are surfaced in #stack-radar-app by the
+      // ops layer (webhook/relay). This response confirms the record + routing.
+      p0_action: escalated ? "Notify Security + Dev + Fizz in #stack-radar-app ([P0])" : null,
+    });
+  }
+
+  if (pathname === "/api/v1/feedback/list") {
+    if (method !== "GET") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
+    const owner = url.searchParams.get("owner") ?? undefined;
+    const status = (url.searchParams.get("status") as FeedbackStatus) ?? undefined;
+    const data = await listFeedback(env, { owner, status });
+    return jsonResponse(200, { success: true, count: data.length, data });
+  }
+
+  if (pathname === "/api/v1/feedback/status") {
+    if (method !== "POST") return notFound(request);
+    const auth = await authenticateApiKey(request, env);
+    if (!auth.ok) return auth.response;
+    const body = await readJson(request);
+    const id = Number(body.id);
+    const status = body.status as unknown;
+    const FEEDBACK_STATUSES = ["new", "triaged", "assigned", "responded", "closed"] as const;
+    if (!Number.isFinite(id) || typeof status !== "string" || !(FEEDBACK_STATUSES as readonly string[]).includes(status)) {
+      return jsonResponse(400, { error: "Bad Request", message: 'Fields "id" (number) and "status" are required.' });
+    }
+    const result = await setFeedbackStatus(env, id, status as FeedbackStatus);
+    if (result === "not_found") return jsonResponse(404, { error: "Not Found", message: "No feedback with that id." });
+    return jsonResponse(200, { success: true, feedback: await getFeedback(env, id) });
   }
 
   return notFound(request);
