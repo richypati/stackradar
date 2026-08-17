@@ -1,3 +1,5 @@
+import seedDomains from "../../../shared/seed-domains.json";
+
 export interface SecurityCheck {
   name: string;
   status: string;
@@ -83,11 +85,9 @@ export function toCsv(results: ExportAnalysisRow[]): string {
   return [header, ...lines].join("\r\n");
 }
 
-export const POPULAR_DOMAINS: string[] = [
-  'github.com', 'stripe.com', 'vercel.com', 'shopify.com', 'netflix.com',
-  'airbnb.com', 'spotify.com', 'slack.com', 'notion.so', 'figma.com',
-  'linear.app', 'openai.com', 'supabase.com', 'resend.com', 'posthog.com'
-];
+// Canonical popular-domain list (single source shared with the Express
+// batch_scan_top1000.js pre-index and the Worker maintenance rotation).
+export const POPULAR_DOMAINS: readonly string[] = seedDomains.POPULAR_DOMAINS;
 
 export function escapeHTML(str: string): string {
   if (!str || typeof str !== 'string') return '';

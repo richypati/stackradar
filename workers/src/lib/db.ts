@@ -593,6 +593,28 @@ export async function checkRateLimit(env: Env, scope: string, max: number, windo
   return count <= max;
 }
 
+/**
+ * Persistent pre-index rotation cursor, keyed by `scope` (e.g. "warm", "seed").
+ * Stored in the `preindex_state` table so cache-warming crons advance through the
+ * SEED ∪ POPULAR domain pool across runs instead of pinning to the head. Defaults
+ * to 0 (start of the pool) when no row exists yet.
+ */
+export async function getPreindexCursor(env: Env, scope: string): Promise<number> {
+  const row = (await env.DB.prepare("SELECT cursor FROM preindex_state WHERE scope = ?")
+    .bind(scope)
+    .first()) as { cursor: number } | null;
+  return row ? Number(row.cursor) : 0;
+}
+
+/** Persist the next pre-index rotation cursor for a scope (idempotent upsert). */
+export async function setPreindexCursor(env: Env, scope: string, cursor: number): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO preindex_state (scope, cursor, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(scope) DO UPDATE SET
+       cursor = excluded.cursor, updated_at = excluded.updated_at`
+  ).bind(scope, cursor, new Date().toISOString()).run();
+}
+
 export async function logRequest(env: Env, domain: string, apiKey: string, responseTimeMs: number, statusCode = 200): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO request_logs (domain, api_key, response_time_ms, status_code)

@@ -305,7 +305,7 @@ Usage is incremented **after** a successful analysis; monthly quota resets when 
 | `lib/seo.ts` | Report HTML, sitemap.xml, robots.txt, feed.xml, badge SVG, `POPULAR_DOMAINS` |
 | `lib/payments.ts` | Stripe Checkout session creation, LemonSqueezy HMAC verify, tier config, activation email |
 | `lib/alerts.ts` | Competitor change detection: `diffStacks` + `checkTrackedDomainForChanges` (snapshot → diff → log) |
-| `lib/maintenance.ts` | Cron jobs: cache purge, cache warming, seed pre-index, alert scan, webhook dispatch |
+| `lib/maintenance.ts` | Cron jobs: cache purge, cursor-based cache warming & seed pre-index (rotates through the shared `SEED ∪ POPULAR` pool — `shared/seed-domains.json`), alert scan, webhook dispatch |
 
 ### 5.4 Cron schedule
 
@@ -315,11 +315,11 @@ Registered in `wrangler.toml`, dispatched in the `scheduled` handler:
 graph LR
     C30["*/30 * * * * every 30 min"] --> M1[runCacheMaintenance]
     M1 --> P1[cleanExpiredCache]
-    M1 --> W1[warm top 5 POPULAR_DOMAINS]
+    M1 --> W1[warm 5 domains from SEED ∪ POPULAR rotation]
 
     C0["0 * * * * hourly"] --> M2[runProdCron]
     M2 --> M1
-    M2 --> S1[pre-index first 10 SEED_DOMAINS]
+    M2 --> S1[pre-index 10 domains from SEED ∪ POPULAR rotation]
     M2 --> S2[for each tracked_domain]
     S2 --> CHK[checkTrackedDomainForChanges]
     CHK -->|added/removed detected| LOG[log stack_changes row]

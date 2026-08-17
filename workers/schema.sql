@@ -131,3 +131,10 @@ CREATE TABLE IF NOT EXISTS password_resets (
   expires_at DATETIME NOT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Persistent pre-index cursor state (domain cache warming rotation).
+CREATE TABLE IF NOT EXISTS preindex_state (
+  scope TEXT PRIMARY KEY,
+  cursor INTEGER NOT NULL DEFAULT 0,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);

@@ -1,36 +1,60 @@
-import { cleanExpiredCache, getAllTrackedDomains, getCachedAnalyses, logWebhook, type Env } from "./db";
+import { cleanExpiredCache, getAllTrackedDomains, getCachedAnalyses, getPreindexCursor, logWebhook, setPreindexCursor, type Env } from "./db";
 import { analyzeDomain } from "./prober";
 import { checkTrackedDomainForChanges } from "./alerts";
-import { POPULAR_DOMAINS } from "./seo";
+import seedDomains from "../../../shared/seed-domains.json";
 
-const SEED_DOMAINS = [
-  "vercel.com", "netlify.com", "cloudflare.com", "aws.amazon.com", "digitalocean.com",
-  "fly.io", "render.com", "railway.app", "supabase.com", "planetscale.com",
-  "neon.tech", "mongodb.com", "github.com", "gitlab.com", "openai.com",
-  "stripe.com", "notion.so", "slack.com", "discord.com", "zoom.us",
-  "shopify.com", "substack.com", "medium.com", "wordpress.org", "google.com",
-  "apple.com", "microsoft.com", "netflix.com", "spotify.com", "airbnb.com",
-];
+// Canonical pre-index domain pool (single source shared with the Express
+// batch_scan_top1000.js pre-index; parity asserted in test/preindex.test.ts).
+export const SEED_DOMAINS: readonly string[] = seedDomains.SEED_DOMAINS;
+export const POPULAR_DOMAINS: readonly string[] = seedDomains.POPULAR_DOMAINS;
 
 const WARM_TOP = 5;
 const SCAN_CAP_PER_RUN = 10;
 const EXPORT_CHUNK_SIZE = 500;
 
-export async function runCacheMaintenance(env: Env) {
-  const purged = await cleanExpiredCache(env);
-  let warmed = 0;
-  for (const domain of POPULAR_DOMAINS.slice(0, WARM_TOP)) {
-    try { await analyzeDomain(env, domain); warmed++; } catch { /* transient */ }
+// Scope keys for the persistent pre-index cursor (`preindex_state` table).
+const WARM_SCOPE = "warm";
+const SEED_SCOPE = "seed";
+
+export type Prober = (env: Env, domain: string) => Promise<unknown>;
+
+/** Deduped union of the SEED and POPULAR pools — the full warm-start rotation set. */
+export function buildPreindexPool(): string[] {
+  return Array.from(new Set([...SEED_DOMAINS, ...POPULAR_DOMAINS]));
+}
+
+/**
+ * Pre-index up to `cap` domains from the rotation pool, advancing a persistent
+ * cursor per scope. The cursor never pins to the head: each run starts where the
+ * previous run stopped and wraps (mod pool length), so every domain in the pool is
+ * covered within ceil(pool.length / cap) runs with no starvation. `prober` is
+ * injectable so tests can stub the (network-bound) analyzer. Returns the number of
+ * domains successfully scanned.
+ */
+export async function preindexBatch(env: Env, scope: string, cap: number, prober: Prober = analyzeDomain): Promise<number> {
+  const pool = buildPreindexPool();
+  const len = pool.length;
+  if (len === 0 || cap <= 0) return 0;
+
+  let cursor = await getPreindexCursor(env, scope);
+  let scanned = 0;
+  for (let i = 0; i < cap; i++) {
+    const domain = pool[(cursor + i) % len];
+    try { await prober(env, domain); scanned++; } catch { /* transient */ }
   }
+  await setPreindexCursor(env, scope, (cursor + cap) % len);
+  return scanned;
+}
+
+export async function runCacheMaintenance(env: Env, prober: Prober = analyzeDomain) {
+  const purged = await cleanExpiredCache(env);
+  const warmed = await preindexBatch(env, WARM_SCOPE, WARM_TOP, prober);
   return { purged, warmed };
 }
 
-export async function runProdCron(env: Env) {
-  const { purged, warmed } = await runCacheMaintenance(env);
-  let scanned = 0;
-  for (const domain of SEED_DOMAINS.slice(0, SCAN_CAP_PER_RUN)) {
-    try { await analyzeDomain(env, domain); scanned++; } catch { /* transient */ }
-  }
+export async function runProdCron(env: Env, prober: Prober = analyzeDomain) {
+  const { purged, warmed } = await runCacheMaintenance(env, prober);
+  const scanned = await preindexBatch(env, SEED_SCOPE, SCAN_CAP_PER_RUN, prober);
 
   let checked = 0;
   let dispatched = 0;

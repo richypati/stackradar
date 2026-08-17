@@ -5,31 +5,8 @@
 
 const { analyzeDomain } = require('../lib/prober');
 const { getSystemStats } = require('../lib/db');
-
-const SEED_DOMAINS = [
-  // Cloud & Dev Infrastructure
-  'vercel.com', 'netlify.com', 'cloudflare.com', 'aws.amazon.com', 'digitalocean.com',
-  'fly.io', 'render.com', 'railway.app', 'supabase.com', 'planetscale.com',
-  'neon.tech', 'cockroachlabs.com', 'mongodb.com', 'redis.com', 'sentry.io',
-
-  // Developer Tools & AI
-  'github.com', 'gitlab.com', 'openai.com', 'anthropic.com', 'huggingface.co',
-  'replit.com', 'posthog.com', 'mixpanel.com', 'segment.com', 'launchdarkly.com',
-  'datadoghq.com', 'linear.app', 'figma.com', 'framer.com', 'webflow.com',
-
-  // SaaS & Productivity
-  'stripe.com', 'notion.so', 'airtable.com', 'coda.io', 'slack.com',
-  'discord.com', 'zoom.us', 'loom.com', 'miro.com', 'canva.com',
-  'hubspot.com', 'salesforce.com', 'zendesk.com', 'intercom.com', 'typeform.com',
-
-  // E-Commerce & Publishing
-  'shopify.com', 'ghost.org', 'substack.com', 'medium.com', 'wordpress.org',
-  'squarespace.com', 'wix.com', 'gumroad.com', 'lemonsqueezy.com', 'paddle.com',
-
-  // Major Tech Titans
-  'google.com', 'apple.com', 'microsoft.com', 'netflix.com', 'spotify.com',
-  'airbnb.com', 'uber.com', 'reddit.com', 'pinterest.com', 'dropbox.com'
-];
+// Single canonical source (shared with the Worker cron pre-index in workers/src/lib).
+const { SEED_DOMAINS } = require('../shared/seed-domains.json');
 
 async function runBatchScanner() {
   console.log(`[Batch Scanner] 🚀 Starting mass pre-indexing of ${SEED_DOMAINS.length} seed tech domains...`);
