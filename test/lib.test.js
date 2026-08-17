@@ -506,7 +506,10 @@ async function testSignatures() {
       assert.ok(sig.category, 'signature requires a category');
       assert.ok(typeof sig.confidence === 'string', 'signature requires confidence');
       assert.ok(Number.isFinite(sig.estimated_cost ?? 0), 'signature cost must be numeric');
-      assert.ok(Array.isArray(sig.htmlPatterns) && typeof sig.headers === 'object', 'signature requires htmlPatterns + headers');
+      assert.ok(
+        Array.isArray(sig.htmlPatterns) && (typeof sig.headers === 'object' || Array.isArray(sig.cspHosts)),
+        'signature requires htmlPatterns + headers (or cspHosts)',
+      );
       assert.strictEqual(typeof sig.source, 'string', 'signature requires a source');
       assert.ok(Array.isArray(sig.evidence) && sig.evidence.length > 0, 'signature requires non-empty evidence');
     }

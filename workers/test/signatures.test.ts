@@ -39,15 +39,65 @@ describe("signatures catalog", () => {
     expect(openai?.confidence).not.toBe("high");
   });
 
-  it("detects component types from the Content-Security-Policy header", () => {
-    // vercel.com serves a CSP that references ctfassets.net (Contentful) and
-    // ws pusher — component-level signals that must be picked up from headers.
-    const csp = "default-src 'self' *.vercel.com *.ingest.sentry.io ws-us3.pusher.com https://images.ctfassets.net";
+  it("detects component types from a validated Content-Security-Policy host-source", () => {
+    // A precise host-source in a strong (code-loading) directive is real evidence.
+    const csp =
+      "default-src 'self' *.vercel.com; connect-src ws-us3.pusher.com https://*.ingest.sentry.io; script-src js.stripe.com";
     const matches = matchSignatures({ "content-security-policy": csp }, "");
-    expect(matches.some(m => m.name === "Contentful")).toBe(true);
-    expect(matches.some(m => m.name === "Sentry")).toBe(true);
     expect(matches.some(m => m.name === "Pusher")).toBe(true);
-    expect(matches.some(m => m.name === "Stripe")).toBe(false);
+    expect(matches.some(m => m.name === "Stripe")).toBe(true);
+    // Sentry appears only as a wildcard source (weak, no corroboration) -> not reported.
+    expect(matches.some(m => m.name === "Sentry")).toBe(false);
+    // Contentful is not referenced at all.
+    expect(matches.some(m => m.name === "Contentful")).toBe(false);
+  });
+
+  it("does not detect Contentful from a frame-ancestors or image-CDN reference", () => {
+    // stripe.com exposes `app.contentful.com` in frame-ancestors (who may frame
+    // the page, not what the site loads) — must NOT surface as Contentful.
+    const frameAncestors = matchSignatures(
+      { "content-security-policy": "frame-ancestors https://app.contentful.com 'self'" },
+      "",
+    );
+    expect(frameAncestors.some(m => m.name === "Contentful")).toBe(false);
+    // vercel.com allows images.ctfassets.net in img-src (passive allowlist) — weak,
+    // and with no HTML corroboration it must not surface either.
+    const imgSrc = matchSignatures(
+      { "content-security-policy": "img-src https://images.ctfassets.net 'self'" },
+      "",
+    );
+    expect(imgSrc.some(m => m.name === "Contentful")).toBe(false);
+    // A wildcard `*.contentful.com` in connect-src alone is not proof of use.
+    const wildcard = matchSignatures(
+      { "content-security-policy": "connect-src https://*.contentful.com 'self'" },
+      "",
+    );
+    expect(wildcard.some(m => m.name === "Contentful")).toBe(false);
+  });
+
+  it("requires a corroborating signal for weak CSP evidence", () => {
+    // A weak (wildcard) connect-src without any HTML/non-CSP signal is not enough.
+    const weakOnly = matchSignatures(
+      { "content-security-policy": "connect-src https://*.ingest.sentry.io 'self'" },
+      "",
+    );
+    expect(weakOnly.some(m => m.name === "Sentry")).toBe(false);
+    // The same weak source corroborated by an HTML signal IS reported.
+    const weakCorroborated = matchSignatures(
+      { "content-security-policy": "connect-src https://*.ingest.sentry.io 'self'" },
+      `<html><script src="https://browser.sentry-cdn.com/5/5.30.4/bundle.min.js"></script></html>`,
+    );
+    expect(weakCorroborated.some(m => m.name === "Sentry")).toBe(true);
+  });
+
+  it("keeps a precise strong CSP host-source as real evidence without HTML", () => {
+    // Stripe's own site loads js.stripe.com as a precise script-src/frame-src
+    // source but the marketing homepage HTML does not reference the payment SDK.
+    const stripe = matchSignatures(
+      { "content-security-policy": "script-src https://js.stripe.com 'self'; connect-src https://r.stripe.com 'self'" },
+      "",
+    );
+    expect(stripe.find(m => m.name === "Stripe")?.confidence).toBe("medium");
   });
 
   it("does not match Tailwind CSS on class-name prose alone", () => {
