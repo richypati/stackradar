@@ -81,10 +81,11 @@ async function testDb() {
     assert.strictEqual(db.getApiKey(null), null);
   });
 
-  await test('sandbox key falls back to a seeded pro-tier key and is idempotent', () => {
+  await test('sandbox key is pinned to free tier (severity-0) and is idempotent', () => {
     const sandbox = db.getOrCreateSandboxKey();
     assert.strictEqual(sandbox.key.length, 64, 'sandbox key is stored as a SHA-256 hash');
-    assert.strictEqual(sandbox.tier, 'pro');
+    // Severity-0: the no-key sandbox fallback must be free tier, never pro.
+    assert.strictEqual(sandbox.tier, 'free');
     assert.strictEqual(db.getOrCreateSandboxKey().key, sandbox.key, 'sandbox key should be stable across calls');
     const viaGet = db.getApiKey('sr_live_demo_sandbox_8888');
     assert.ok(viaGet && viaGet.key === sandbox.key, 'getApiKey should resolve the demo sandbox key');
