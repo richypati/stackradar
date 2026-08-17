@@ -5,6 +5,11 @@ compatibility_date = "2026-08-01"
 [triggers]
 crons = ["*/30 * * * *", "0 * * * *"]
 
+[[migrations]]
+tag = "v6-remove-rate-limiter-do"
+new_sqlite_classes = []
+deleted_classes = ["RateLimiterDO"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "stackradar-db"
