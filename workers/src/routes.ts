@@ -1028,7 +1028,7 @@ export async function handleApi(request: Request, env: PaymentEnv, ctx: Executio
     }
 
     try {
-      const normalized = domain.trim();
+      const normalized = domain.trim().toLowerCase();
       await addTrackedDomain(env, email, normalized, webhookUrl, owner);
       try {
         await checkTrackedDomainForChanges(env, email, normalized);

@@ -818,7 +818,7 @@ app.post('/api/v1/alerts/track', (req, res) => {
   }
 
   try {
-    addTrackedDomain(email, domain.trim(), owner);
+    addTrackedDomain(email, domain.trim().toLowerCase(), owner);
     res.json({ success: true, message: `Now tracking competitor domain: ${domain}` });
   } catch (err) {
     res.status(500).json({ error: 'Tracking Failed', message: err.message });

@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS tracked_domains (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Close the dedupe race on tracked competitor domains (see migration 0012).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tracked_domains_owner_domain
+  ON tracked_domains(owner_email, domain);
+
 CREATE TABLE IF NOT EXISTS stack_changes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_email TEXT NOT NULL,

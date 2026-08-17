@@ -855,6 +855,20 @@ async function testAlerts() {
     const sandboxList = await (await fetch(`${BASE_URL}/api/v1/alerts/list`)).json();
     assert.ok(sandboxList.data.some(d => d.domain === 'attacker-owned.example.com'), 'demo sandbox owner should see the row');
   });
+
+  await test('dedupes repeated tracking of the same (owner, domain) — race-free (Express)', async () => {
+    const domain = `dedupe-express-${Date.now()}.example.com`;
+    const track = () => jpost('/api/v1/alerts/track', { domain });
+    assert.strictEqual((await track()).status, 200);
+    assert.strictEqual((await track()).status, 200);
+    // Normalized case/trim variant resolves to the same row.
+    assert.strictEqual((await jpost('/api/v1/alerts/track', { domain: `  ${domain.toUpperCase()}  ` })).status, 200);
+
+    const conn = new Database(TEST_DB);
+    const count = conn.prepare('SELECT COUNT(*) AS c FROM tracked_domains WHERE domain = ?').get(domain).c;
+    conn.close();
+    assert.strictEqual(count, 1, 'tracking the same domain twice must produce exactly one row');
+  });
 }
 
 // ------------------------------------------------------------------
