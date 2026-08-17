@@ -20,7 +20,7 @@ if (keysRow.count === 0) {
   d.setMonth(d.getMonth() + 1);
   await env.DB.prepare(
     `INSERT INTO api_keys (user_email, key, tier, monthly_quota, current_usage, reset_at)
-     VALUES ('demo@stackradar.io', 'sr_live_demo_sandbox_8888', 'pro', 100000, 1420, ?)`
+     VALUES ('demo@stackradar.io', 'sr_live_demo_sandbox_8888', 'free', 250, 0, ?)`
   )
     .bind(d.toISOString())
     .run();

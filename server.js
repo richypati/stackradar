@@ -615,6 +615,7 @@ app.post('/api/v1/analyze', authenticateApiKey, async (req, res) => {
     const duration = Date.now() - startTime;
 
     // Track usage
+    const keyRecord = req.apiKeyRecord || getOrCreateSandboxKey();
     if (req.apiKeyRecord) {
       incrementKeyUsage(req.apiKeyRecord.key);
       logRequest(analysis.domain, req.apiKeyRecord.key, duration, 200);
@@ -624,8 +625,8 @@ app.post('/api/v1/analyze', authenticateApiKey, async (req, res) => {
       success: true,
       meta: {
         api_version: 'v1',
-        key_tier: req.apiKeyRecord ? req.apiKeyRecord.tier : 'sandbox',
-        remaining_quota: req.apiKeyRecord ? req.apiKeyRecord.monthly_quota - (req.apiKeyRecord.current_usage + 1) : 9999
+        key_tier: keyRecord.tier,
+        remaining_quota: keyRecord.monthly_quota - (keyRecord.current_usage + 1)
       },
       data: analysis
     });

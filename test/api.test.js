@@ -379,6 +379,16 @@ async function testAnalyze() {
       /not verified spend|fingerprint/i.test(json.data.budget_model.tier),
       'budget_model.tier must be labeled as unverified fingerprint'
     );
+    // Auth invariant: the no-key sandbox fallback must NEVER surface pro tier or a
+    // pro quota. A regression to key_tier:'pro' would hand paid data to anonymous
+    // callers — this is the severity-0 leak the sandbox fix exists to block.
+    assert.strictEqual(json.meta.key_tier, 'free', 'no-key sandbox fallback must be free tier, never pro');
+    assert.ok(json.meta.remaining_quota !== undefined, 'no-key response should expose remaining_quota');
+    assert.ok(
+      Number(json.meta.remaining_quota) <= 250,
+      `no-key sandbox fallback quota must stay within free tier (250), got ${json.meta.remaining_quota}`
+    );
+    assert.notStrictEqual(json.meta.key_tier, 'pro', 'no-key fallback must never report pro tier');
   });
 
   await test('rejects missing domain field', async () => {
