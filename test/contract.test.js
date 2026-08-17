@@ -172,12 +172,12 @@ function buildSeedAnalysis() {
     response_time_ms: 88,
     tech_stack: [],
     tech_count: 3,
-    estimated_monthly_spend: '$1,200 / mo',
-    budget_tier: 'Growth',
+    estimated_monthly_spend: '~$1,200 / mo (unverified fingerprint estimate)',
+    budget_tier: 'Fingerprint estimate — not verified spend',
     total_cost_usd: 12.5,
     budget_model: {
       estimated_total_usd: 12.5,
-      tier: 'Growth',
+      tier: 'Fingerprint estimate — not verified spend',
       confidence: 'medium',
       method: 'catalog_estimate',
       disclaimer: 'estimated from a public signature catalog'

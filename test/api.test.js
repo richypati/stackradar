@@ -160,7 +160,7 @@ function seedCachedAnalysis(domain, scannedAt, overrides = {}) {
     tech_stack: [],
     tech_count: 3,
     estimated_monthly_spend: '$1,200 / mo',
-    budget_tier: 'Growth',
+    budget_tier: 'Fingerprint estimate — not verified spend',
     total_cost_usd: 12.5,
     budget_model: {},
     security_audit: { grade: 'A+', score: 90, checks: [] },
@@ -1806,7 +1806,7 @@ async function testIntegrations() {
       assert.strictEqual(req.url, '/services/data/v60.0/sobjects/Contact');
       assert.strictEqual(req.headers.authorization, 'Bearer sf_test');
       assert.strictEqual(req.body.domain, 'crm-sf.example.com');
-      assert.strictEqual(req.body.budget_tier, 'Growth');
+      assert.strictEqual(req.body.budget_tier, 'Fingerprint estimate — not verified spend');
       const conn = new Database(TEST_DB);
       const row = conn.prepare('SELECT * FROM webhook_logs WHERE domain = ? ORDER BY id DESC LIMIT 1').get('crm-sf.example.com');
       conn.close();

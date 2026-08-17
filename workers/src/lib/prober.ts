@@ -194,6 +194,17 @@ export function evaluateSecurity(headers: Record<string, string>, cert: PeerCert
   };
 }
 
+// A cached result is stale when it still carries a pre-honesty budget tier that
+// reads as a verified lead-rank band (the old "Growth/Enterprise/Bootstrap"
+// labels). Those cached blobs predate the honest-labeling fix and must be
+// discarded so the fix actually surfaces on previously-scanned domains instead
+// of being masked by the 24h cache.
+export function isStaleCachedResult(cached: unknown): boolean {
+  const tier = (cached as { budget_tier?: string })?.budget_tier ?? "";
+  if (!tier) return false;
+  return /Growth|Enterprise|Bootstrap/.test(tier);
+}
+
 export function computeBudgetModel(detectedTech: { name: string; estimated_cost?: number }[]): BudgetModel {
   const totalCost = detectedTech.reduce((sum, t) => sum + (t.estimated_cost || 0), 0);
   // The spend figure is a catalog fingerprint sum, NOT verified spend. It must
@@ -225,7 +236,7 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
   // Check cache first
   if (!forceRefresh) {
     const cached = await getCachedDomain(env, domain);
-    if (cached) {
+    if (cached && !isStaleCachedResult(cached)) {
       const scanned = new Date(cached.updated_at as string).getTime();
       const age = Math.max(0, Date.now() - scanned);
       return {

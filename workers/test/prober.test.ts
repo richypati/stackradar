@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity, computeBudgetModel } from "../src/lib/prober";
+import { isSafeDomain, normalizeDomain, analyzeDomain, evaluateSecurity, computeBudgetModel, isStaleCachedResult } from "../src/lib/prober";
 
 describe("prober", () => {
   it("validates SSRF safety", () => {
@@ -82,5 +82,14 @@ describe("prober", () => {
     expect(medium.confidence).toBe("medium");
     const high = computeBudgetModel(Array.from({ length: 15 }, (_, i) => ({ name: `T${i}`, estimated_cost: 500 })));
     expect(high.confidence).toBe("high");
+  });
+
+  it("detects pre-honesty cached results as stale so the fix is not masked by cache", () => {
+    expect(isStaleCachedResult({ budget_tier: "Growth ($800–$3,000/mo)" })).toBe(true);
+    expect(isStaleCachedResult({ budget_tier: "Enterprise ($3,000+/mo)" })).toBe(true);
+    expect(isStaleCachedResult({ budget_tier: "Bootstrap (<$800/mo)" })).toBe(true);
+    expect(isStaleCachedResult({ budget_tier: "Fingerprint estimate — not verified spend" })).toBe(false);
+    expect(isStaleCachedResult({})).toBe(false);
+    expect(isStaleCachedResult(null)).toBe(false);
   });
 });
