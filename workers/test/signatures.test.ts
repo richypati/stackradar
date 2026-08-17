@@ -143,11 +143,22 @@ describe("signatures catalog", () => {
     expect(linked.some(m => m.name === "Anthropic")).toBe(true);
   });
 
-  it("does not match GitHub Pages from a referenced github.io URL", () => {
+  it("does not match GitHub Pages from a referenced github.io URL or a bare GitHub.com header", () => {
+    // A referenced github.io asset is not a Pages host in itself.
     const url = matchSignatures({}, `<html><video src="https://sveltejs.github.io/assets/preview.mp4"></html>`);
     expect(url.some(m => m.name === "GitHub Pages")).toBe(false);
-    const header = matchSignatures({ server: "GitHub.com" }, "");
-    expect(header.some(m => m.name === "GitHub Pages")).toBe(true);
+    // The `server: GitHub.com` header is what GitHub's own site sends too, so on a
+    // non-github.io hostname it must NOT be labelled GitHub Pages (self-fire bug).
+    const header = matchSignatures({ server: "GitHub.com" }, "", "github.com");
+    expect(header.some(m => m.name === "GitHub Pages")).toBe(false);
+  });
+
+  it("matches GitHub Pages only on a *.github.io hostname", () => {
+    const pages = matchSignatures({ server: "GitHub.com" }, "", "octocat.github.io");
+    expect(pages.some(m => m.name === "GitHub Pages")).toBe(true);
+    // No github.io hostname, no GitHub Pages even with the GitHub.com header.
+    const custom = matchSignatures({ server: "GitHub.com" }, "", "custom.example.com");
+    expect(custom.some(m => m.name === "GitHub Pages")).toBe(false);
   });
 
   it("does not match Keycloak from prose text", () => {
@@ -159,6 +170,24 @@ describe("signatures catalog", () => {
     expect(matchSignatures({}, `<html><p>woocommerce checkout</p></html>`).some(m => m.name === "WooCommerce")).toBe(false);
     expect(matchSignatures({}, `<html><a href="https://woocommerce.com/">WooCommerce</a></html>`).some(m => m.name === "WooCommerce")).toBe(false);
     expect(matchSignatures({}, `<html><link href="https://woocommerce.com/wp-content/plugins/woocommerce/assets/js/js-cookie.js"></html>`).some(m => m.name === "WooCommerce")).toBe(true);
+  });
+
+  it("does not match D3.js / Amazon S3 from incidental embedded-script text", () => {
+    // Incidental mentions of a library or a storage host inside an unrelated
+    // embedded script (the github.com phantom-trigger case) must not count as a
+    // match. Contentful is intentionally excluded here: ctfassets.net is
+    // Contentful's exclusive asset CDN, so a real reference is genuine evidence.
+    const incidental = `<html><script>const assets=["ctfassets.net","d3.js","https://cdn.s3.amazonaws.com/x.png","bucket.s3.us-east-1.amazonaws.com"];</script></html>`;
+    const m = matchSignatures({}, incidental);
+    expect(m.some(x => x.name === "D3.js")).toBe(false);
+    expect(m.some(x => x.name === "Amazon S3")).toBe(false);
+  });
+
+  it("matches D3.js / Amazon S3 when actually loaded as a resource", () => {
+    const loaded = `<html><script src="https://cdn.jsdelivr.net/npm/d3.v7.min.js"></script><script src="https://mybucket.s3.amazonaws.com/app.js"></script></html>`;
+    const m = matchSignatures({}, loaded);
+    expect(m.some(x => x.name === "D3.js")).toBe(true);
+    expect(m.some(x => x.name === "Amazon S3")).toBe(true);
   });
 
   it("catalog exceeds 300 matchers with source + evidence", () => {

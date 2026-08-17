@@ -32,6 +32,15 @@ export interface TechSignature {
    * in connect-src) without a trusted host-source validation.
    */
   cspHosts?: string[];
+  /**
+   * Optional hostname gate: when set, the signature is reported only if the
+   * probed domain matches at least one of these regexes. Used where a header or
+   * HTML pattern is not specific enough on its own — e.g. GitHub Pages is served
+   * with the same `server: GitHub.com` header as github.com itself, so a `*.github.io`
+   * hostname (or a github.io HTML reference) is required before the Pages label
+   * is applied. Prevents a platform self-identifying as its own sub-product.
+   */
+  domainPatterns?: RegExp[];
   source: string;
   evidence: string[];
 }
@@ -594,10 +603,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'contentful',
     confidence: 'high',
     estimated_cost: 450,
-    htmlPatterns: [/contentful\.com/, /ctfassets\.net/],
+    htmlPatterns: [/ctfassets\.net/, /cdn\.contentful\.com\/spaces\//, /app\.contentful\.com\/spaces\//, /contentful\.browser/, /@contentful\//],
     cspHosts: ['contentful.com', 'ctfassets.net'],
     source: 'existing catalog (public fingerprint research)',
-    evidence: ['ctfassets.net', 'contentful.com']
+    evidence: ['assets.ctfassets.net', 'images.ctfassets.net', 'cdn.contentful.com/spaces', 'app.contentful.com', '@contentful/rich-text']
   },
 
   // AI Tooling
@@ -1986,10 +1995,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'aws',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/s3[.-][a-z0-9-]+\.amazonaws\.com/, /s3\.amazonaws\.com/],
+    htmlPatterns: [/src=["'][^"']*s3[.-][a-z0-9-]+\.amazonaws\.com/, /href=["'][^"']*s3[.-][a-z0-9-]+\.amazonaws\.com/, /src=["'][^"']*s3\.amazonaws\.com/],
     headers: { 'x-amz-request-id': /.*/, 'x-amz-bucket-region': /.*/ },
     source: 'public response headers + vendor docs',
-    evidence: ['bucket.s3.amazonaws.com', 'x-amz-bucket-region: us-east-1', 'x-amz-request-id: xyz']
+    evidence: ['src="bucket.s3.amazonaws.com/...', 'x-amz-bucket-region: us-east-1', 'x-amz-request-id: xyz']
   },
 
   // Hosting Platforms
@@ -1999,10 +2008,11 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'github',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [],
+    htmlPatterns: [/\.github\.io\//, /pages\.github\.com/, /<meta name="generator" content="Jekyll/i],
     headers: { 'server': /GitHub\.com/i },
+    domainPatterns: [/\.github\.io$/],
     source: 'public response headers',
-    evidence: ['server: GitHub.com']
+    evidence: ['server: GitHub.com', '<user>.github.io', 'pages.github.com']
   },
   {
     name: 'GitLab Pages',
@@ -2667,10 +2677,10 @@ export const SIGNATURES: TechSignature[] = [
     icon: 'd3',
     confidence: 'high',
     estimated_cost: 0,
-    htmlPatterns: [/d3\.(?:v\d+\.)?(?:min\.)?js/, /d3js/],
+    htmlPatterns: [/src=["'][^"']*d3(?:\.v\d+)?(?:\.min)?\.js/, /d3js\.org/],
     headers: {},
     source: 'vendor docs',
-    evidence: ['d3.min.js', 'd3js.org']
+    evidence: ['src=".../d3.v7.min.js"', 'd3.min.js', 'd3js.org']
   },
   {
     name: 'Chart.js',
@@ -3648,6 +3658,16 @@ export function matchSignatures(headers: Record<string, string>, html: string, d
     let strongCsp = false;
     let weakCsp = false;
     let weakCspHosts = 0;
+
+    // Hostname gate: when a signature declares domainPatterns, the probed domain
+    // must match one of them or the signature is skipped entirely. This keeps a
+    // platform (e.g. github.com sending `server: GitHub.com`) from being labelled
+    // as its own sub-product (GitHub Pages) when the hostname says otherwise.
+    if (sig.domainPatterns && sig.domainPatterns.length) {
+      const host = (domain || "").toLowerCase();
+      const gateOk = sig.domainPatterns.some((re) => re.test(host));
+      if (!gateOk) continue;
+    }
 
     // Check non-CSP headers. The content-security-policy header is handled via
     // validated cspHosts below, never as a raw substring regex.

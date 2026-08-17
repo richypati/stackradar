@@ -1,0 +1,166 @@
+StackRadar Accuracy / Coverage Benchmark
+========================================
+Sample: 152 scored domains (48 skipped/uncertain) | run 2026-08-17T19:28:05.349Z | force=false
+
+AGGREGATE
+  coverage    = 77.0%  (117/152 domains with a detection)
+  precision   = 60.6%  (168/277 emitted were real)
+  recall      = 47.1%  (168/357 expected found)
+  F1          = 53.0%
+  FP rate     = 39.4%  (109 false positives / 277 detections)
+
+PER-DOMAIN (missed / false-positive flagged)
+  github.com                   recall  33%  precision 100%  det  1  | missed 2/3
+  facebook.com                 recall   0%  precision   0%  det  0  | missed 1/1
+  reddit.com                   recall   0%  precision   0%  det  0  | missed 2/2
+  twitter.com                  recall  67%  precision  40%  det  5  | missed 1/3 FP 3
+  instagram.com                recall   0%  precision   0%  det  0  | missed 1/1
+  netflix.com                  recall  50%  precision 100%  det  1  | missed 1/2
+  cloudflare.com               recall 100%  precision 100%  det  1
+  vercel.com                   recall  67%  precision  67%  det  3  | missed 1/3 FP 1
+  netlify.com                  recall  50%  precision 100%  det  1  | missed 1/2
+  shopify.com                  recall  50%  precision 100%  det  1  | missed 1/2
+  stripe.com                   recall  50%  precision  50%  det  2  | missed 1/2 FP 1
+  notion.so                    recall  33%  precision 100%  det  1  | missed 2/3
+  wordpress.org                recall  50%  precision 100%  det  1  | missed 1/2
+  wix.com                      recall   0%  precision   0%  det  0  | missed 1/1
+  squarespace.com              recall   0%  precision   0%  det  0  | missed 1/1
+  webflow.com                  recall  67%  precision  67%  det  3  | missed 1/3 FP 1
+  ghost.org                    recall  33%  precision  33%  det  3  | missed 2/3 FP 2
+  medium.com                   recall  50%  precision  25%  det  4  | missed 1/2 FP 3
+  substack.com                 recall  33%  precision  33%  det  3  | missed 2/3 FP 2
+  discord.com                  recall  50%  precision  50%  det  2  | missed 1/2 FP 1
+  twitch.tv                    recall   0%  precision   0%  det  0  | missed 1/1
+  spotify.com                  recall  67%  precision 100%  det  2  | missed 1/3
+  soundcloud.com               recall  50%  precision  50%  det  2  | missed 1/2 FP 1
+  pinterest.com                recall   0%  precision   0%  det  0  | missed 1/1
+  stackoverflow.com            recall  50%  precision 100%  det  1  | missed 1/2
+  getbootstrap.com             recall 100%  precision  60%  det  5  | FP 2
+  tailwindcss.com              recall  60%  precision  50%  det  6  | missed 2/5 FP 3
+  reactjs.org                  recall  33%  precision 100%  det  1  | missed 2/3
+  vuejs.org                    recall 100%  precision  50%  det  4  | FP 2
+  angular.io                   recall   0%  precision   0%  det  0  | missed 1/1
+  nuxt.com                     recall 100%  precision 100%  det  3
+  svelte.dev                   recall 100%  precision 100%  det  2
+  astro.build                  recall 100%  precision  67%  det  3  | FP 1
+  nextjs.org                   recall  67%  precision 100%  det  2  | missed 1/3
+  remix.run                    recall   0%  precision   0%  det  1  | missed 2/2 FP 1
+  docusaurus.io                recall  75%  precision  75%  det  4  | missed 1/4 FP 1
+  jekyllrb.com                 recall 100%  precision  50%  det  4  | FP 2
+  hugo.dev                     recall 100%  precision  33%  det  6  | FP 4
+  gatsbyjs.com                 recall  67%  precision 100%  det  2  | missed 1/3
+  expressjs.com                recall  50%  precision  67%  det  3  | missed 2/4 FP 1
+  laravel.com                  recall  67%  precision  50%  det  4  | missed 1/3 FP 2
+  djangoproject.com            recall   0%  precision   0%  det  0  | missed 1/1
+  rubyonrails.org              recall  50%  precision  20%  det  5  | missed 1/2 FP 4
+  supabase.com                 recall  75%  precision 100%  det  3  | missed 1/4
+  firebase.google.com          recall   0%  precision   0%  det  1  | missed 2/2 FP 1
+  auth0.com                    recall  75%  precision  60%  det  5  | missed 1/4 FP 2
+  okta.com                     recall  33%  precision 100%  det  1  | missed 2/3
+  keycloak.org                 recall  50%  precision 100%  det  1  | missed 1/2
+  paypal.com                   recall  33%  precision 100%  det  1  | missed 2/3
+  squareup.com                 recall  50%  precision 100%  det  1  | missed 1/2
+  razorpay.com                 recall  67%  precision  40%  det  5  | missed 1/3 FP 3
+  klarna.com                   recall  25%  precision 100%  det  1  | missed 3/4
+  adyen.com                    recall  67%  precision 100%  det  2  | missed 1/3
+  mailchimp.com                recall  75%  precision  43%  det  7  | missed 1/4 FP 4
+  intercom.com                 recall  33%  precision 100%  det  1  | missed 2/3
+  crisp.chat                   recall  33%  precision 100%  det  1  | missed 2/3
+  zendesk.com                  recall  33%  precision 100%  det  1  | missed 2/3
+  hubspot.com                  recall  33%  precision 100%  det  1  | missed 2/3
+  salesforce.com               recall   0%  precision   0%  det  0  | missed 2/2
+  intel.com                    recall   0%  precision   0%  det  0  | missed 1/1
+  nvidia.com                   recall   0%  precision   0%  det  0  | missed 1/1
+  cisco.com                    recall   0%  precision   0%  det  0  | missed 1/1
+  juniper.net                  recall  50%  precision 100%  det  1  | missed 1/2
+  paloaltonetworks.com         recall  50%  precision  50%  det  2  | missed 1/2 FP 1
+  fortinet.com                 recall   0%  precision   0%  det  0  | missed 1/1
+  akamai.com                   recall   0%  precision   0%  det  0  | missed 1/1
+  fastly.com                   recall   0%  precision   0%  det  0  | missed 2/2
+  amazonaws.com                recall  50%  precision 100%  det  1  | missed 1/2
+  azure.microsoft.com          recall   0%  precision   0%  det  0  | missed 2/2
+  cloud.google.com             recall   0%  precision   0%  det  0  | missed 2/2
+  digitalocean.com             recall  33%  precision 100%  det  1  | missed 2/3
+  linode.com                   recall   0%  precision   0%  det  0  | missed 2/2
+  hetzner.com                  recall   0%  precision   0%  det  0  | missed 1/1
+  ovhcloud.com                 recall   0%  precision   0%  det  0  | missed 2/2
+  vultr.com                    recall   0%  precision   0%  det  0  | missed 2/2
+  render.com                   recall  33%  precision  33%  det  3  | missed 2/3 FP 2
+  fly.io                       recall  50%  precision  33%  det  3  | missed 1/2 FP 2
+  neon.tech                    recall  40%  precision 100%  det  2  | missed 3/5
+  planetscale.com              recall  50%  precision  50%  det  4  | missed 2/4 FP 2
+  mongodb.com                  recall  25%  precision 100%  det  1  | missed 3/4
+  clickhouse.com               recall  60%  precision  60%  det  5  | missed 2/5 FP 2
+  redis.com                    recall  50%  precision 100%  det  1  | missed 1/2
+  datadoghq.com                recall  33%  precision 100%  det  1  | missed 2/3
+  newrelic.com                 recall  50%  precision  25%  det  4  | missed 1/2 FP 3
+  sentry.io                    recall  67%  precision  67%  det  3  | missed 1/3 FP 1
+  grafana.com                  recall  75%  precision  60%  det  5  | missed 1/4 FP 2
+  elastic.co                   recall  50%  precision 100%  det  2  | missed 2/4
+  logrocket.com                recall 100%  precision  50%  det  6  | FP 3
+  bugsnag.com                  recall  33%  precision 100%  det  1  | missed 2/3
+  rollbar.com                  recall  75%  precision  43%  det  7  | missed 1/4 FP 4
+  segment.com                  recall   0%  precision   0%  det  0  | missed 2/2
+  mixpanel.com                 recall  33%  precision  50%  det  2  | missed 2/3 FP 1
+  amplitude.com                recall  75%  precision  50%  det  6  | missed 1/4 FP 3
+  posthog.com                  recall  25%  precision  50%  det  2  | missed 3/4 FP 1
+  heap.io                      recall  33%  precision 100%  det  1  | missed 2/3
+  fullstory.com                recall  67%  precision 100%  det  2  | missed 1/3
+  hotjar.com                   recall  33%  precision 100%  det  1  | missed 2/3
+  mouseflow.com                recall  67%  precision  18%  det 11  | missed 1/3 FP 9
+  meta.com                     recall   0%  precision   0%  det  0  | missed 1/1
+  optimizely.com               recall  33%  precision 100%  det  1  | missed 2/3
+  vwo.com                      recall  75%  precision  75%  det  4  | missed 1/4 FP 1
+  launchdarkly.com             recall  67%  precision  40%  det  5  | missed 1/3 FP 3
+  hackerone.com                recall  50%  precision  50%  det  2  | missed 1/2 FP 1
+  snyk.io                      recall 100%  precision  40%  det  5  | FP 3
+  gitlab.com                   recall  25%  precision  50%  det  2  | missed 3/4 FP 1
+  bitbucket.org                recall   0%  precision   0%  det  2  | missed 1/1 FP 2
+  atlassian.com                recall  50%  precision 100%  det  1  | missed 1/2
+  trello.com                   recall  50%  precision  50%  det  2  | missed 1/2 FP 1
+  asana.com                    recall  50%  precision  25%  det  4  | missed 1/2 FP 3
+  monday.com                   recall  67%  precision  40%  det  5  | missed 1/3 FP 3
+  figma.com                    recall  50%  precision 100%  det  1  | missed 1/2
+  framer.com                   recall  33%  precision 100%  det  1  | missed 2/3
+  canva.com                    recall  50%  precision 100%  det  1  | missed 1/2
+  dribbble.com                 recall  67%  precision 100%  det  2  | missed 1/3
+  unsplash.com                 recall   0%  precision   0%  det  0  | missed 2/2
+  shutterstock.com             recall  50%  precision 100%  det  1  | missed 1/2
+  gettyimages.com              recall  50%  precision 100%  det  1  | missed 1/2
+  imdb.com                     recall   0%  precision   0%  det  0  | missed 1/1
+  fandom.com                   recall  50%  precision 100%  det  1  | missed 1/2
+  freecodecamp.org             recall  50%  precision 100%  det  1  | missed 1/2
+  coursera.org                 recall  50%  precision 100%  det  1  | missed 1/2
+  udemy.com                    recall  50%  precision 100%  det  1  | missed 1/2
+  khanacademy.org              recall  50%  precision 100%  det  1  | missed 1/2
+  duolingo.com                 recall  50%  precision 100%  det  1  | missed 1/2
+  indeed.com                   recall  50%  precision 100%  det  1  | missed 1/2
+  glassdoor.com                recall  50%  precision 100%  det  1  | missed 1/2
+  upwork.com                   recall  50%  precision 100%  det  1  | missed 1/2
+  fiverr.com                   recall  50%  precision 100%  det  1  | missed 1/2
+  doordash.com                 recall  50%  precision 100%  det  1  | missed 1/2
+  instacart.com                recall  50%  precision 100%  det  1  | missed 1/2
+  walmart.com                  recall   0%  precision   0%  det  0  | missed 1/1
+  target.com                   recall   0%  precision   0%  det  0  | missed 1/1
+  bestbuy.com                  recall   0%  precision   0%  det  0  | missed 1/1
+  homedepot.com                recall  67%  precision 100%  det  2  | missed 1/3
+  lowes.com                    recall   0%  precision   0%  det  0  | missed 1/1
+  costco.com                   recall   0%  precision   0%  det  0  | missed 1/1
+  ikea.com                     recall  50%  precision 100%  det  1  | missed 1/2
+  nike.com                     recall  50%  precision 100%  det  1  | missed 1/2
+  adidas.com                   recall   0%  precision   0%  det  0  | missed 1/1
+  tesla.com                    recall   0%  precision   0%  det  0  | missed 1/1
+  spacex.com                   recall  50%  precision 100%  det  1  | missed 1/2
+  boeing.com                   recall  50%  precision 100%  det  1  | missed 1/2
+  openai.com                   recall  67%  precision  40%  det  5  | missed 1/3 FP 3
+  anthropic.com                recall  33%  precision 100%  det  1  | missed 2/3
+  booking.com                  recall  50%  precision 100%  det  1  | missed 1/2
+  expedia.com                  recall   0%  precision   0%  det  0  | missed 1/1
+  mozilla.org                  recall  50%  precision 100%  det  1  | missed 1/2
+  mailgun.com                  recall  50%  precision  50%  det  2  | missed 1/2 FP 1
+  plausible.io                 recall 100%  precision  40%  det  5  | FP 3
+  vercel.app                   recall  50%  precision 100%  det  1  | missed 1/2
+  godaddy.com                  recall  50%  precision 100%  det  1  | missed 1/2
+  namecheap.com                recall   0%  precision   0%  det  0  | missed 1/1
+
+SKIPPED (no confident ground truth, not scored): google.com, youtube.com, wikipedia.org, amazon.com, linkedin.com, apple.com, microsoft.com, airbnb.com, uber.com, slack.com, zoom.us, dropbox.com, adobe.com, tumblr.com, quora.com, vitejs.dev, sap.com, oracle.com, ibm.com, amd.com, goodreads.com, w3schools.com, zara.com, airbus.com, lockheedmartin.com, siemens.com, honeywell.com, 3m.com, dupont.com, basf.com, dow.com, caterpillar.com, schneider-electric.com, abb.com, philips.com, medtronic.com, thermofisher.com, abbott.com, pfizer.com, merck.com, novartis.com, roche.com, amgen.com, modernatx.com, ge.com, duckduckgo.com, quantcast.com, statcounter.com
