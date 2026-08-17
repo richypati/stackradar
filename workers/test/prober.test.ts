@@ -46,14 +46,41 @@ describe("prober", () => {
   it("budget estimate carries a transparent model + disclaimer", () => {
     const low = computeBudgetModel([{ name: "Next.js", estimated_cost: 200 }]);
     expect(low.estimated_total_usd).toBe(200);
-    expect(low.tier).toBe("Bootstrap (<$800/mo)");
+    expect(low.tier).toBe("Fingerprint estimate — not verified spend");
     expect(low.method).toBe("catalog_estimate");
     expect(low.confidence).toBe("low");
-    expect(low.disclaimer).toContain("estimate");
+    expect(low.disclaimer).toContain("NOT a verified spend figure");
 
     const high = computeBudgetModel(
-      Array.from({ length: 10 }, (_, i) => ({ name: `T${i}`, estimated_cost: 1000 })),
+      Array.from({ length: 15 }, (_, i) => ({ name: `T${i}`, estimated_cost: 1000 })),
     );
+    expect(high.confidence).toBe("high");
+  });
+
+  it("never prints a lead-rank band like the old Growth/Enterprise tiers", () => {
+    // The old "Growth ($800-3k)" bucket misranked every domain into the same
+    // mid tier and read as verified spend. It must be gone from the tier label.
+    for (const total of [200, 800, 1200, 4800, 12000]) {
+      const sigs = Array.from({ length: 4 }, (_, i) => ({ name: `T${i}`, estimated_cost: total / 4 }));
+      const model = computeBudgetModel(sigs);
+      expect(model.tier).not.toMatch(/Growth|Enterprise|Bootstrap/);
+      expect(model.tier).toContain("not verified spend");
+    }
+  });
+
+  it("does not claim high confidence on a thin (2-5 signature) result", () => {
+    for (const n of [2, 3, 4, 5]) {
+      const sigs = Array.from({ length: n }, (_, i) => ({ name: `T${i}`, estimated_cost: 500 }));
+      const model = computeBudgetModel(sigs);
+      expect(model.confidence).not.toBe("high");
+      expect(["low", "medium"]).toContain(model.confidence);
+    }
+  });
+
+  it("high confidence requires a substantial signature set", () => {
+    const medium = computeBudgetModel(Array.from({ length: 6 }, (_, i) => ({ name: `T${i}`, estimated_cost: 500 })));
+    expect(medium.confidence).toBe("medium");
+    const high = computeBudgetModel(Array.from({ length: 15 }, (_, i) => ({ name: `T${i}`, estimated_cost: 500 })));
     expect(high.confidence).toBe("high");
   });
 });

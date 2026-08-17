@@ -368,6 +368,17 @@ async function testAnalyze() {
     assert.ok(json.data.tech_stack !== undefined, 'analysis should include tech_stack');
     assert.ok(json.data.security_audit?.grade, 'analysis should include a security grade');
     assert.ok(json.data.estimated_monthly_spend.includes('/ mo'), 'analysis should include spend estimate');
+    // Spend-honesty: the budget tier must never read as a verified lead-rank
+    // band (e.g. the old "Growth ($800-3k)"). A catalog estimate must be
+    // labeled as an unverified fingerprint, not a spend figure.
+    assert.ok(
+      /not verified spend|fingerprint/i.test(json.data.budget_tier),
+      `budget_tier must not present a catalog estimate as verified spend, got: ${json.data.budget_tier}`
+    );
+    assert.ok(
+      /not verified spend|fingerprint/i.test(json.data.budget_model.tier),
+      'budget_model.tier must be labeled as unverified fingerprint'
+    );
   });
 
   await test('rejects missing domain field', async () => {

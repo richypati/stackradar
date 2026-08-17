@@ -196,15 +196,23 @@ export function evaluateSecurity(headers: Record<string, string>, cert: PeerCert
 
 export function computeBudgetModel(detectedTech: { name: string; estimated_cost?: number }[]): BudgetModel {
   const totalCost = detectedTech.reduce((sum, t) => sum + (t.estimated_cost || 0), 0);
-  const tier = totalCost >= 3000 ? "Enterprise ($3,000+/mo)"
-    : totalCost >= 800 ? "Growth ($800–$3,000/mo)" : "Bootstrap (<$800/mo)";
-  const confidence = detectedTech.length >= 10 ? "high" : detectedTech.length >= 3 ? "medium" : "low";
+  // The spend figure is a catalog fingerprint sum, NOT verified spend. It must
+  // never be presented as a lead-rank band (the old "Growth ($800-3k)" read as
+  // a verified rank and misbucketed every domain into the same mid tier). Label
+  // it explicitly as an unverified fingerprint estimate so it cannot be
+  // mistaken for lead intelligence.
+  const tier = "Fingerprint estimate — not verified spend";
+  // Honest confidence: grade by evidence volume, and never claim "high" on a
+  // thin result. 2-5 signatures (the shallow end) must stay low/medium, never
+  // high. "high" requires a substantial signature set.
+  const confidence = detectedTech.length >= 15 ? "high"
+    : detectedTech.length >= 6 ? "medium" : "low";
   return {
     estimated_total_usd: totalCost,
     tier,
     confidence,
     method: "catalog_estimate",
-    disclaimer: "estimated from a public signature catalog; not a verified spend figure.",
+    disclaimer: "Catalog fingerprint estimate summed from public signature matches. NOT a verified spend figure — do not use for lead ranking or budgeting.",
   };
 }
 
@@ -244,7 +252,7 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
     response_time_ms: res.responseTimeMs,
     tech_stack: detectedTech,
     tech_count: detectedTech.length,
-    estimated_monthly_spend: `$${totalCost.toLocaleString()} / mo`,
+    estimated_monthly_spend: `~$${totalCost.toLocaleString()} / mo (unverified fingerprint estimate)`,
     budget_tier: budget_model.tier,
     total_cost_usd: totalCost,
     budget_model,
