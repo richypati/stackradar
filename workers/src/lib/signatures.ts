@@ -17,6 +17,21 @@ export interface TechSignature {
   estimated_cost: number;
   htmlPatterns?: RegExp[];
   headers?: Record<string, RegExp>;
+  /**
+   * CSP host-sources that count as detection evidence ONLY when validated, never
+   * as a raw substring match against the whole policy. A host here is evidence
+   * when it appears as a host-source in a strong directive (script-src /
+   * connect-src / frame-src / worker-src) as a precise (non-wildcard) host. A
+   * wildcard (`*.host`) or a weak-directive (img-src / media-src / font-src /
+   * style-src / default-src / ...) appearance is only weak evidence and requires
+   * a corroborating signal (HTML or a non-CSP header hit) before it is reported.
+   * Passive directives (frame-ancestors, report-uri, report-to, base-uri,
+   * form-action, ...) are never evidence. This kills the false positives that a
+   * broad `content-security-policy` regex produced (e.g. stripe.com exposing
+   * `app.contentful.com` in frame-ancestors, or vercel.com allowing `*.contentful.com`
+   * in connect-src) without a trusted host-source validation.
+   */
+  cspHosts?: string[];
   source: string;
   evidence: string[];
 }
@@ -330,7 +345,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'medium',
     estimated_cost: 0,
     htmlPatterns: [/\.pusher\.com/, /pusher-js/],
-    headers: { 'content-security-policy': /ws[-a-z0-9.]*\.pusher\.com|\.pusher\.com/ },
+    cspHosts: ['pusher.com'],
     source: 'vendor docs',
     evidence: ['ws-us3.pusher.com', 'sockjs-use3.pusher.com', 'pusher-js']
   },
@@ -387,7 +402,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 350,
     htmlPatterns: [/browser\.sentry-cdn\.com/, /sentry\.io/],
-    headers: { 'content-security-policy': /ingest\.sentry\.io|sentry\.io/ },
+    cspHosts: ['ingest.sentry.io', 'sentry.io'],
     source: 'existing catalog (public fingerprint research)',
     evidence: ['browser.sentry-cdn.com/xxx.min.js', 'sentry.io', 'window.Sentry']
   },
@@ -409,7 +424,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1500,
     htmlPatterns: [/js\.stripe\.com\/v3/, /checkout\.stripe\.com/],
-    headers: { 'content-security-policy': /js\.stripe\.com|checkout\.stripe\.com/ },
+    cspHosts: ['js.stripe.com', 'checkout.stripe.com'],
     source: 'existing catalog (public fingerprint research)',
     evidence: ['js.stripe.com/v3', 'checkout.stripe.com', 'stripe-js']
   },
@@ -580,7 +595,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 450,
     htmlPatterns: [/contentful\.com/, /ctfassets\.net/],
-    headers: { 'content-security-policy': /ctfassets\.net|contentful\.com/ },
+    cspHosts: ['contentful.com', 'ctfassets.net'],
     source: 'existing catalog (public fingerprint research)',
     evidence: ['ctfassets.net', 'contentful.com']
   },
@@ -3549,24 +3564,111 @@ function evidenceConfidence(sig: TechSignature, headerHits: number, htmlHits: nu
   return level;
 }
 
+// CSP source-directive validation. A host-source in a strong directive (the site
+// actually loads the vendor's code / endpoints) is real evidence; a wildcard or a
+// weak-directive appearance (permitted, or just an image/font/fallback allowlist)
+// is weak and needs corroboration before it is reported. Passive directives
+// (frame-ancestors, report-*, base-uri, form-action, ...) are never evidence.
+const STRONG_CSP_DIRECTIVES = new Set(["script-src", "connect-src", "frame-src", "worker-src"]);
+const WEAK_CSP_DIRECTIVES = new Set(["default-src", "img-src", "media-src", "font-src", "style-src", "object-src", "child-src"]);
+
+interface CspEvidence {
+  strong: Set<string>;
+  weak: Set<string>;
+}
+
+// Extract the bare hostname from a CSP source token. Returns null for keywords,
+// hashes, schemes-only or otherwise non-host tokens.
+function cspHostOfToken(token: string): string | null {
+  let t = token.trim();
+  if (!t || t.startsWith("'")) return null;
+  const schemeIdx = t.indexOf("://");
+  if (schemeIdx !== -1) t = t.slice(schemeIdx + 3);
+  const slashIdx = t.indexOf("/");
+  if (slashIdx !== -1) t = t.slice(0, slashIdx);
+  const colonIdx = t.indexOf(":");
+  if (colonIdx !== -1) t = t.slice(0, colonIdx);
+  if (!t) return null;
+  return t;
+}
+
+// Parse a Content-Security-Policy value into the set of hostnames that are
+// genuine host-sources in strong directives vs. those that only appear as weak
+// (wildcard or weak-directive) sources. Hostnames in passive directives are
+// dropped entirely.
+export function parseCsp(csp: string | undefined): CspEvidence {
+  const strong = new Set<string>();
+  const weak = new Set<string>();
+  if (!csp) return { strong, weak };
+  for (const block of csp.split(";")) {
+    const trimmed = block.trim();
+    if (!trimmed) continue;
+    const spaceIdx = trimmed.indexOf(" ");
+    const directive = spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx);
+    const value = spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1);
+    const isStrong = STRONG_CSP_DIRECTIVES.has(directive);
+    if (!isStrong && !WEAK_CSP_DIRECTIVES.has(directive)) continue;
+    for (const token of value.split(/\s+/)) {
+      const host = cspHostOfToken(token);
+      if (!host) continue;
+      if (host.startsWith("*.")) {
+        // Wildcard source — permitted, but not proof of a precise integration.
+        weak.add(host.slice(2));
+      } else if (isStrong) {
+        strong.add(host);
+      } else {
+        weak.add(host);
+      }
+    }
+  }
+  return { strong, weak };
+}
+
+function cspHostSourcePresent(set: Set<string>, host: string): boolean {
+  if (set.has(host)) return true;
+  const suffix = "." + host;
+  for (const h of set) {
+    if (h.endsWith(suffix)) return true;
+  }
+  return false;
+}
+
 export function matchSignatures(headers: Record<string, string>, html: string, domain?: string): TechSignatureMatch[] {
   const matches: TechSignatureMatch[] = [];
   const headerKeys: Record<string, string> = Object.keys(headers || {}).reduce<Record<string, string>>((acc, k) => {
     acc[k.toLowerCase()] = headers[k];
     return acc;
   }, {});
+  const csp = parseCsp(headerKeys["content-security-policy"]);
 
   for (const sig of SIGNATURES) {
     let matched = false;
     let headerHits = 0;
     let htmlHits = 0;
+    let strongCsp = false;
+    let weakCsp = false;
+    let weakCspHosts = 0;
 
-    // Check headers
+    // Check non-CSP headers. The content-security-policy header is handled via
+    // validated cspHosts below, never as a raw substring regex.
     for (const [hKey, hRegex] of Object.entries(sig.headers || {})) {
+      if (hKey.toLowerCase() === "content-security-policy") continue;
       const val = headerKeys[hKey.toLowerCase()];
       if (val && hRegex.test(val)) {
         matched = true;
         headerHits += 1;
+      }
+    }
+
+    // Validate CSP host-sources. A precise host-source in a strong directive is
+    // independent evidence; a weak appearance needs a corroborating signal.
+    for (const host of sig.cspHosts || []) {
+      if (cspHostSourcePresent(csp.strong, host)) {
+        strongCsp = true;
+        headerHits += 1;
+      } else if (cspHostSourcePresent(csp.weak, host)) {
+        weakCsp = true;
+        weakCspHosts += 1;
       }
     }
 
@@ -3579,6 +3681,12 @@ export function matchSignatures(headers: Record<string, string>, html: string, d
         }
       }
     }
+
+    // A weak CSP appearance is only reported when corroborated by an independent
+    // signal (HTML or a non-CSP header), so a permitted-but-unused wildcard or
+    // image-CDN source can never surface as a confident logo on its own.
+    const corroborated = headerHits - weakCspHosts > 0 || htmlHits > 0;
+    if (strongCsp || (weakCsp && corroborated)) matched = true;
 
     if (matched) {
       matches.push({
