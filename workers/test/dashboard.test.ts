@@ -159,3 +159,44 @@ describe("audit log (accounts)", () => {
     expect(body.data.some((r) => r.action === "auth.login")).toBe(true);
   });
 });
+
+describe("api auth severity-0: sandbox is free-tier only, never pro", () => {
+  function analyzeReq(body: unknown, headers: Record<string, string> = {}) {
+    return new Request("https://example.com/api/v1/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("no key returns free-tier data (key_tier=free), never pro", async () => {
+    const res = await handleApi(analyzeReq({ domain: "example.com" }), apiEnv(), fakeCtx());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { meta: { key_tier: string; remaining_quota: number } };
+    expect(body.meta.key_tier).toBe("free");
+    expect(body.meta.remaining_quota).toBeLessThanOrEqual(250);
+  });
+
+  it("invalid key is rejected with 401", async () => {
+    const res = await handleApi(
+      analyzeReq({ domain: "example.com" }, { "x-api-key": "sr_live_bogus_0000" }),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("Unauthorized");
+  });
+
+  it("valid pro key returns pro-tier data", async () => {
+    const key = await createApiKey(env, "auth@test.io", "pro");
+    const res = await handleApi(
+      analyzeReq({ domain: "example.com" }, { "x-api-key": key.key }),
+      apiEnv(),
+      fakeCtx(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { meta: { key_tier: string } };
+    expect(body.meta.key_tier).toBe("pro");
+  });
+});

@@ -489,22 +489,39 @@ export async function deleteApiKey(env: Env, id: number, userId: number): Promis
   return "ok";
 }
 
+/**
+ * Return the shared demo sandbox key, always pinned to the FREE tier.
+ *
+ * The sandbox backs the no-key "quick eval" fallback on the public API, so it
+ * must never grant paid (starter/pro/scale) access: a keyless request must only
+ * ever see free-tier data and volume. Any legacy row previously minted as
+ * `pro`/100000 is downgraded to free and its usage reset (that reset is a
+ * one-time migration of the broken row, not an ongoing quota bypass — a
+ * free-tier row that legitimately exhausts its quota stays exhausted until the
+ * next reset period).
+ */
 export async function getOrCreateSandboxKey(env: Env): Promise<ApiKeyRecord> {
   const sandboxKey = "sr_live_demo_sandbox_8888";
-  const existing = (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?")
-    .bind(await hashApiKey(sandboxKey))
-    .first()) as ApiKeyRecord | null;
-  if (existing) return existing;
+  const hash = await hashApiKey(sandboxKey);
+  const existing = (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?").bind(hash).first()) as ApiKeyRecord | null;
+  if (existing) {
+    if (existing.tier !== "free") {
+      await env.DB.prepare(
+        "UPDATE api_keys SET tier = 'free', monthly_quota = ?, current_usage = 0 WHERE key = ? AND tier <> 'free'"
+      )
+        .bind(TIER_QUOTAS.free, hash)
+        .run();
+    }
+    return (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?").bind(hash).first()) as ApiKeyRecord;
+  }
 
   const resetAt = getNextResetDate();
   await env.DB.prepare(
     `INSERT OR IGNORE INTO api_keys (user_email, key, key_prefix, tier, monthly_quota, current_usage, reset_at)
-     VALUES ('demo@stackradar.io', ?, ?, 'pro', 100000, 1420, ?)`
-  ).bind(await hashApiKey(sandboxKey), keyPrefix(sandboxKey), resetAt).run();
+     VALUES ('demo@stackradar.io', ?, ?, 'free', ?, 0, ?)`
+  ).bind(hash, keyPrefix(sandboxKey), TIER_QUOTAS.free, resetAt).run();
 
-  return (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?")
-    .bind(await hashApiKey(sandboxKey))
-    .first()) as ApiKeyRecord;
+  return (await env.DB.prepare("SELECT * FROM api_keys WHERE key = ?").bind(hash).first()) as ApiKeyRecord;
 }
 
 export interface CachedAnalysisQuery {
