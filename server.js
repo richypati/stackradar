@@ -39,6 +39,10 @@ const {
   getOrgRole,
   getOrgKeys,
   setSessionOrg,
+  createFeedback,
+  getFeedback,
+  listFeedback,
+  setFeedbackStatus,
   ORG_ROLES
 } = require('./lib/db');
 const {
@@ -898,6 +902,64 @@ async function pushIntegration(req, res, provider) {
 
 app.post('/api/v1/integrations/hubspot', authenticateApiKey, (req, res) => pushIntegration(req, res, 'hubspot'));
 app.post('/api/v1/integrations/salesforce', authenticateApiKey, (req, res) => pushIntegration(req, res, 'salesforce'));
+
+// Feedback inbox (CS PRD slice 1): webhook/portal-first intake.
+// POST /api/v1/feedback accepts an optional API key (attributes the submission);
+// anonymous webhook intake is allowed so portal/CS can submit without a key.
+const FEEDBACK_TYPES = ['bug', 'request', 'question', 'billing', 'praise'];
+const FEEDBACK_SEVERITIES = ['P0', 'P1', 'P2', 'P3'];
+
+app.post('/api/v1/feedback', (req, res) => {
+  const body = req.body || {};
+  const message = typeof body.message === 'string' ? body.message.trim() : '';
+  if (!message) return res.status(400).json({ error: 'Bad Request', message: 'Field "message" is required.' });
+
+  const type = FEEDBACK_TYPES.includes(body.type) ? body.type : 'question';
+  const severity = FEEDBACK_SEVERITIES.includes(body.severity) ? body.severity : 'P2';
+
+  let org_id = null;
+  let user_email = typeof body.user_email === 'string' ? body.user_email : null;
+  if (req.apiKeyRecord) {
+    org_id = req.apiKeyRecord.org_id ?? null;
+    user_email = req.apiKeyRecord.user_email;
+  }
+
+  const feedback = createFeedback({
+    org_id,
+    user_email,
+    source: typeof body.source === 'string' && body.source ? body.source : 'webhook',
+    type,
+    severity,
+    message,
+  });
+
+  const escalated = severity === 'P0';
+  return res.status(201).json({
+    success: true,
+    feedback,
+    triage: { owner: feedback.owner, priority: feedback.priority },
+    escalated,
+    p0_action: escalated ? 'Notify Security + Dev + Fizz in #stack-radar-app ([P0])' : null,
+  });
+});
+
+app.get('/api/v1/feedback/list', authenticateApiKey, (req, res) => {
+  const { owner, status } = req.query;
+  const data = listFeedback({ owner: owner || null, status: status || null });
+  res.json({ success: true, count: data.length, data });
+});
+
+app.post('/api/v1/feedback/status', authenticateApiKey, (req, res) => {
+  const body = req.body || {};
+  const id = Number(body.id);
+  const status = body.status;
+  if (!Number.isFinite(id) || !['new', 'triaged', 'assigned', 'responded', 'closed'].includes(status)) {
+    return res.status(400).json({ error: 'Bad Request', message: 'Fields "id" (number) and "status" are required.' });
+  }
+  const result = setFeedbackStatus(id, status);
+  if (result === 'not_found') return res.status(404).json({ error: 'Not Found', message: 'No feedback with that id.' });
+  return res.json({ success: true, feedback: getFeedback(id) });
+});
 
 // System Analytics
 app.get('/api/v1/system/stats', authenticateApiKey, (req, res) => {

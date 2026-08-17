@@ -1003,6 +1003,49 @@ async function testPasswordResetHelpers() {
 }
 
 // ------------------------------------------------------------------
+// lib/db.js — Feedback inbox (CS PRD slice 1)
+// ------------------------------------------------------------------
+async function testFeedback() {
+  console.log('\n▶ lib/db.js: feedback inbox & triage');
+
+  await test('createFeedback persists and auto-triages a submission', () => {
+    const rec = db.createFeedback({ type: 'bug', severity: 'P2', message: 'Export 500s.' });
+    assert.ok(rec.id > 0, 'feedback row should have an id');
+    assert.strictEqual(rec.status, 'new');
+    assert.strictEqual(rec.owner, 'dev');
+    assert.strictEqual(rec.priority, 2);
+    const got = db.getFeedback(rec.id);
+    assert.strictEqual(got.message, 'Export 500s.');
+  });
+
+  await test('P0 escalates to security+dev with priority 0', () => {
+    const rec = db.createFeedback({ type: 'billing', severity: 'P0', message: 'Cannot pay.' });
+    assert.strictEqual(rec.owner, 'security+dev');
+    assert.strictEqual(rec.priority, 0);
+  });
+
+  await test('listFeedback orders lowest priority first and filters by owner', () => {
+    const a = db.createFeedback({ type: 'bug', severity: 'P1', message: '__node_list_p1__' });
+    const b = db.createFeedback({ type: 'bug', severity: 'P3', message: '__node_list_p3__' });
+    const dev = db.listFeedback({ owner: 'dev' });
+    assert.ok(dev.length > 0);
+    const posA = dev.findIndex((r) => r.id === a.id);
+    const posB = dev.findIndex((r) => r.id === b.id);
+    assert.ok(posA >= 0 && posB >= 0, 'both records should be listed');
+    assert.ok(posA < posB, 'P1 should sort ahead of P3');
+  });
+
+  await test('setFeedbackStatus stamps responded_at on response/close', () => {
+    const rec = db.createFeedback({ type: 'question', message: 'Where is my key?' });
+    assert.strictEqual(db.setFeedbackStatus(rec.id, 'responded'), 'ok');
+    const updated = db.getFeedback(rec.id);
+    assert.strictEqual(updated.status, 'responded');
+    assert.ok(updated.responded_at, 'responded_at should be set');
+    assert.strictEqual(db.setFeedbackStatus(999999, 'closed'), 'not_found');
+  });
+}
+
+// ------------------------------------------------------------------
 async function main() {
   console.log('=======================================================');
   console.log('🧪 StackRadar Library Unit Test Suite');
@@ -1020,6 +1063,7 @@ async function main() {
   await testEmailVerification();
   await testBootstrapBackfill();
   await testPasswordResetHelpers();
+  await testFeedback();
 
   console.log('\n=======================================================');
   console.log('📊 FINAL SUMMARY');

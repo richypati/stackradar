@@ -101,6 +101,105 @@ export interface SessionUserRow {
   email_verified: number;
 }
 
+export type FeedbackType = "bug" | "request" | "question" | "billing" | "praise";
+export type FeedbackSeverity = "P0" | "P1" | "P2" | "P3";
+export type FeedbackStatus = "new" | "triaged" | "assigned" | "responded" | "closed";
+
+export interface FeedbackInput {
+  org_id?: number | null;
+  user_email?: string | null;
+  source?: string;
+  type?: FeedbackType;
+  severity?: FeedbackSeverity;
+  message: string;
+}
+
+export interface FeedbackRecord extends FeedbackInput {
+  id: number;
+  status: FeedbackStatus;
+  priority: number;
+  owner: string | null;
+  linked_ref: string | null;
+  created_at: string;
+  responded_at: string | null;
+}
+
+// Automated triage (CS PRD §2): route by type, escalate by severity. Severity P0
+// (blocked to pay / security / data-loss) routes to security+dev and gets the
+// lowest priority number (0). Owner assignment follows the PRD's routing table.
+export const FEEDBACK_TYPE_OWNER: Record<FeedbackType, string> = {
+  bug: "dev",
+  request: "pm",
+  billing: "sales",
+  question: "cs",
+  praise: "cs",
+};
+
+export function triageFeedback(type: FeedbackType, severity: FeedbackSeverity): { owner: string; priority: number } {
+  const owner = severity === "P0" ? "security+dev" : FEEDBACK_TYPE_OWNER[type];
+  // Priority: P0=0, P1=1, P2=2, P3=3 — lower is more urgent.
+  const priority = { P0: 0, P1: 1, P2: 2, P3: 3 }[severity];
+  return { owner, priority };
+}
+
+export async function createFeedback(env: Env, input: FeedbackInput): Promise<FeedbackRecord> {
+  const type = input.type ?? "question";
+  const severity = input.severity ?? "P2";
+  const { owner, priority } = triageFeedback(type, severity);
+  const res = await env.DB.prepare(
+    `INSERT INTO feedback (org_id, user_email, source, type, severity, status, priority, owner, message)
+     VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?)`
+  )
+    .bind(
+      input.org_id ?? null,
+      input.user_email ?? null,
+      input.source ?? "webhook",
+      type,
+      severity,
+      priority,
+      owner,
+      input.message
+    )
+    .run();
+  const id = Number(res.meta.last_row_id);
+  return getFeedback(env, id) as unknown as FeedbackRecord;
+}
+
+export async function getFeedback(env: Env, id: number): Promise<FeedbackRecord | null> {
+  const res = await env.DB.prepare("SELECT * FROM feedback WHERE id = ?").bind(id).first();
+  return (res as unknown as FeedbackRecord) ?? null;
+}
+
+export async function listFeedback(env: Env, opts: { owner?: string; status?: FeedbackStatus; limit?: number } = {}): Promise<FeedbackRecord[]> {
+  const { owner, status, limit = 50 } = opts;
+  let sql = "SELECT * FROM feedback";
+  const conds: string[] = [];
+  const params: (string | number)[] = [];
+  if (owner) {
+    conds.push("owner = ?");
+    params.push(owner);
+  }
+  if (status) {
+    conds.push("status = ?");
+    params.push(status);
+  }
+  if (conds.length > 0) sql += " WHERE " + conds.join(" AND ");
+  sql += " ORDER BY priority ASC, created_at ASC LIMIT ?";
+  params.push(limit);
+  const res = await env.DB.prepare(sql).bind(...params).all();
+  return res.results as unknown as FeedbackRecord[];
+}
+
+export async function setFeedbackStatus(env: Env, id: number, status: FeedbackStatus): Promise<"ok" | "not_found"> {
+  const respondedAt = status === "responded" || status === "closed" ? new Date().toISOString() : null;
+  const res = await env.DB.prepare(
+    `UPDATE feedback SET status = ?, responded_at = COALESCE(?, responded_at) WHERE id = ?`
+  )
+    .bind(status, respondedAt, id)
+    .run();
+  return Number(res.meta.changes) > 0 ? "ok" : "not_found";
+}
+
 export async function createUser(env: Env, email: string, passwordHash: string, name?: string): Promise<UserRecord> {
   await env.DB.prepare("INSERT INTO users (email, password_hash, name) VALUES (?, ?, ?)")
     .bind(email, passwordHash, name || null)
