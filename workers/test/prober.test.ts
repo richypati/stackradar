@@ -84,6 +84,31 @@ describe("prober", () => {
     expect(high.confidence).toBe("high");
   });
 
+  it("a shallow single-category stack stays low even with several hits (evidence-weighted)", () => {
+    // Five framework hits in ONE category, each low-confidence evidence. Raw
+    // count says medium; evidence-weighted component depth says low.
+    const shallow = computeBudgetModel([
+      { name: "React", category: "Frontend Framework", confidence: "low", estimated_cost: 0 },
+      { name: "Vue.js", category: "Frontend Framework", confidence: "low", estimated_cost: 0 },
+      { name: "Angular", category: "Frontend Framework", confidence: "low", estimated_cost: 0 },
+      { name: "Svelte", category: "Frontend Framework", confidence: "low", estimated_cost: 0 },
+      { name: "Preact", category: "Frontend Framework", confidence: "low", estimated_cost: 0 },
+    ]);
+    expect(shallow.confidence).toBe("low");
+  });
+
+  it("multi-category component depth with strong evidence reaches high", () => {
+    const deep = computeBudgetModel([
+      { name: "Next.js", category: "Web Framework", confidence: "high", estimated_cost: 200 },
+      { name: "Cloudflare", category: "CDN & Security", confidence: "high", estimated_cost: 600 },
+      { name: "Stripe", category: "Payment Processor", confidence: "high", estimated_cost: 1500 },
+      { name: "Contentful", category: "CMS / Headless", confidence: "high", estimated_cost: 450 },
+      { name: "PostgreSQL", category: "Database", confidence: "medium", estimated_cost: 0 },
+    ]);
+    // evidence = 3+3+3+3+2 = 14 >= 12, coverage = 5 >= 4 → high.
+    expect(deep.confidence).toBe("high");
+  });
+
   it("detects pre-honesty cached results as stale so the fix is not masked by cache", () => {
     expect(isStaleCachedResult({ budget_tier: "Growth ($800–$3,000/mo)" })).toBe(true);
     expect(isStaleCachedResult({ budget_tier: "Enterprise ($3,000+/mo)" })).toBe(true);

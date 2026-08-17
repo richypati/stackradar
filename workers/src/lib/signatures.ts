@@ -25,7 +25,7 @@ export interface TechSignatureMatch {
   name: string;
   category: string;
   icon: string;
-  confidence: string;
+  confidence: "low" | "medium" | "high";
   estimated_cost: number;
 }
 
@@ -323,6 +323,17 @@ export const SIGNATURES: TechSignature[] = [
     source: 'existing catalog (public fingerprint research)',
     evidence: ['x-fastly-request-id: 7a1b', 'via: 1.1 varnish (Fastly)']
   },
+  {
+    name: 'Pusher',
+    category: 'Realtime / Infra',
+    icon: 'pusher',
+    confidence: 'medium',
+    estimated_cost: 0,
+    htmlPatterns: [/\.pusher\.com/, /pusher-js/],
+    headers: { 'content-security-policy': /ws[-a-z0-9.]*\.pusher\.com|\.pusher\.com/ },
+    source: 'vendor docs',
+    evidence: ['ws-us3.pusher.com', 'sockjs-use3.pusher.com', 'pusher-js']
+  },
 
   // Analytics, Monitoring & Tools
   {
@@ -376,7 +387,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 350,
     htmlPatterns: [/browser\.sentry-cdn\.com/, /sentry\.io/],
-    headers: {},
+    headers: { 'content-security-policy': /ingest\.sentry\.io|sentry\.io/ },
     source: 'existing catalog (public fingerprint research)',
     evidence: ['browser.sentry-cdn.com/xxx.min.js', 'sentry.io', 'window.Sentry']
   },
@@ -398,7 +409,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 1500,
     htmlPatterns: [/js\.stripe\.com\/v3/, /checkout\.stripe\.com/],
-    headers: {},
+    headers: { 'content-security-policy': /js\.stripe\.com|checkout\.stripe\.com/ },
     source: 'existing catalog (public fingerprint research)',
     evidence: ['js.stripe.com/v3', 'checkout.stripe.com', 'stripe-js']
   },
@@ -569,7 +580,7 @@ export const SIGNATURES: TechSignature[] = [
     confidence: 'high',
     estimated_cost: 450,
     htmlPatterns: [/contentful\.com/, /ctfassets\.net/],
-    headers: {},
+    headers: { 'content-security-policy': /ctfassets\.net|contentful\.com/ },
     source: 'existing catalog (public fingerprint research)',
     evidence: ['ctfassets.net', 'contentful.com']
   },
@@ -3520,7 +3531,25 @@ export const SIGNATURES: TechSignature[] = [
   }
 ];
 
-export function matchSignatures(headers: Record<string, string>, html: string): TechSignatureMatch[] {
+// Grade per-tech confidence by the volume of independent evidence that matched,
+// not by the catalog's static `confidence` label. A signature that fires on one
+// weak signal (e.g. a single HTML substring) is not "high" just because the
+// catalog says so. Weight each matched header as stronger evidence than an HTML
+// substring, and cap at the catalog's declared confidence (a signature can
+// never over-claim beyond its own design intent).
+function evidenceConfidence(sig: TechSignature, headerHits: number, htmlHits: number): "low" | "medium" | "high" {
+  const score = headerHits * 2 + htmlHits;
+  let level: "low" | "medium" | "high" = score >= 4 ? "high" : score >= 2 ? "medium" : "low";
+  // Never over-claim relative to the catalog's declared ceiling.
+  const capRank = { low: 1, medium: 2, high: 3 }[sig.confidence] || 1;
+  const evRank = { low: 1, medium: 2, high: 3 }[level];
+  if (evRank > capRank) {
+    level = capRank >= 3 ? "high" : capRank === 2 ? "medium" : "low";
+  }
+  return level;
+}
+
+export function matchSignatures(headers: Record<string, string>, html: string, domain?: string): TechSignatureMatch[] {
   const matches: TechSignatureMatch[] = [];
   const headerKeys: Record<string, string> = Object.keys(headers || {}).reduce<Record<string, string>>((acc, k) => {
     acc[k.toLowerCase()] = headers[k];
@@ -3529,22 +3558,24 @@ export function matchSignatures(headers: Record<string, string>, html: string): 
 
   for (const sig of SIGNATURES) {
     let matched = false;
+    let headerHits = 0;
+    let htmlHits = 0;
 
     // Check headers
     for (const [hKey, hRegex] of Object.entries(sig.headers || {})) {
       const val = headerKeys[hKey.toLowerCase()];
       if (val && hRegex.test(val)) {
         matched = true;
-        break;
+        headerHits += 1;
       }
     }
 
-    // Check HTML if not matched
-    if (!matched && html) {
+    // Check HTML (independent of header matches, so both can contribute evidence)
+    if (html) {
       for (const pattern of sig.htmlPatterns || []) {
         if (pattern.test(html)) {
           matched = true;
-          break;
+          htmlHits += 1;
         }
       }
     }
@@ -3554,7 +3585,7 @@ export function matchSignatures(headers: Record<string, string>, html: string): 
         name: sig.name,
         category: sig.category,
         icon: sig.icon,
-        confidence: sig.confidence,
+        confidence: evidenceConfidence(sig, headerHits, htmlHits),
         estimated_cost: sig.estimated_cost || 0
       });
     }

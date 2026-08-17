@@ -16,6 +16,40 @@ describe("signatures catalog", () => {
     expect(matches.some(m => m.name === "OpenAI")).toBe(true);
   });
 
+  it("grades per-tech confidence by evidence, not the catalog's static label", () => {
+    // Next.js fired on a single HTML substring → weak evidence, must not be "high".
+    const singleHtml = matchSignatures({}, `<script src="/_next/static/x.js"></script>`);
+    expect(singleHtml.find(m => m.name === "Next.js")?.confidence).toBe("low");
+    // Same signature with two independent HTML signals → stronger evidence.
+    const twoHtml = matchSignatures({}, `<script src="/_next/static/x.js"></script><script>window.__NEXT_DATA__={}</script>`);
+    expect(twoHtml.find(m => m.name === "Next.js")?.confidence).toBe("medium");
+    // Header + html independent signals → strong evidence, may reach "high".
+    const headerPlusHtml = matchSignatures(
+      { "x-powered-by": "Next.js" },
+      `<script src="/_next/static/x.js"></script><script>window.__NEXT_DATA__={}</script>`,
+    );
+    expect(headerPlusHtml.find(m => m.name === "Next.js")?.confidence).toBe("high");
+  });
+
+  it("never over-claims above the catalog's declared ceiling", () => {
+    // OpenAI is declared "medium" in the catalog; even with multiple signals it
+    // must not be promoted to "high".
+    const html = `<script src="https://platform.openai.com/static/js/app.js"></script><a href="https://openai.com">OpenAI</a>`;
+    const openai = matchSignatures({}, html).find(m => m.name === "OpenAI");
+    expect(openai?.confidence).not.toBe("high");
+  });
+
+  it("detects component types from the Content-Security-Policy header", () => {
+    // vercel.com serves a CSP that references ctfassets.net (Contentful) and
+    // ws pusher — component-level signals that must be picked up from headers.
+    const csp = "default-src 'self' *.vercel.com *.ingest.sentry.io ws-us3.pusher.com https://images.ctfassets.net";
+    const matches = matchSignatures({ "content-security-policy": csp }, "");
+    expect(matches.some(m => m.name === "Contentful")).toBe(true);
+    expect(matches.some(m => m.name === "Sentry")).toBe(true);
+    expect(matches.some(m => m.name === "Pusher")).toBe(true);
+    expect(matches.some(m => m.name === "Stripe")).toBe(false);
+  });
+
   it("does not match Tailwind CSS on class-name prose alone", () => {
     const matches = matchSignatures({}, `<html><body class="flex items-center px-4 bg-white shadow-md">hello</body></html>`);
     expect(matches.some(m => m.name === "Tailwind CSS")).toBe(false);

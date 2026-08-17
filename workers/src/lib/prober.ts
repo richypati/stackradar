@@ -205,7 +205,9 @@ export function isStaleCachedResult(cached: unknown): boolean {
   return /Growth|Enterprise|Bootstrap/.test(tier);
 }
 
-export function computeBudgetModel(detectedTech: { name: string; estimated_cost?: number }[]): BudgetModel {
+const CONFIDENCE_WEIGHT = { high: 3, medium: 2, low: 1 } as const;
+
+export function computeBudgetModel(detectedTech: { name: string; category?: string; confidence?: "low" | "medium" | "high"; estimated_cost?: number }[]): BudgetModel {
   const totalCost = detectedTech.reduce((sum, t) => sum + (t.estimated_cost || 0), 0);
   // The spend figure is a catalog fingerprint sum, NOT verified spend. It must
   // never be presented as a lead-rank band (the old "Growth ($800-3k)" read as
@@ -213,11 +215,18 @@ export function computeBudgetModel(detectedTech: { name: string; estimated_cost?
   // it explicitly as an unverified fingerprint estimate so it cannot be
   // mistaken for lead intelligence.
   const tier = "Fingerprint estimate — not verified spend";
-  // Honest confidence: grade by evidence volume, and never claim "high" on a
-  // thin result. 2-5 signatures (the shallow end) must stay low/medium, never
-  // high. "high" requires a substantial signature set.
-  const confidence = detectedTech.length >= 15 ? "high"
-    : detectedTech.length >= 6 ? "medium" : "low";
+  // Evidence-weighted confidence: grade by detection quality AND component-type
+  // coverage, not raw signature count. A pile of framework hits with no real
+  // component depth (DBs, auth, payments, infra) must not read as "high". A raw
+  // count floor is preserved so a genuinely deep stack still registers, but a
+  // shallow single-category result can never be "high".
+  const evidence = detectedTech.reduce((sum, t) => sum + (CONFIDENCE_WEIGHT[(t.confidence || "low") as keyof typeof CONFIDENCE_WEIGHT] || 1), 0);
+  const coverage = new Set(detectedTech.map((t) => t.category || "unknown").filter(Boolean)).size;
+  const confidence = detectedTech.length >= 15 || (evidence >= 12 && coverage >= 4)
+    ? "high"
+    : detectedTech.length >= 6 || (evidence >= 5 && coverage >= 2)
+      ? "medium"
+      : "low";
   return {
     estimated_total_usd: totalCost,
     tier,
@@ -249,7 +258,7 @@ export async function analyzeDomain(env: Env, inputDomain: string, forceRefresh 
   }
 
   const res = await fetchWebsiteDetails(domain);
-  const detectedTech = matchSignatures(res.headers, res.html);
+  const detectedTech = matchSignatures(res.headers, res.html, domain);
   const security = evaluateSecurity(res.headers, res.cert);
 
   // Calculate Estimated Monthly Tech Budget
