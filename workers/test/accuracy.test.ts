@@ -7,10 +7,11 @@ import fixturesRaw from "./fixtures/known-sites.json?raw";
 // Workers sandbox, so the flag is resolved in the Node-side config loader).
 declare const __CI_SKIP_NETWORK__: boolean;
 
-// Fixture note (known quirk, kept deliberately): github.com expects "GitHub Pages"
-// because the catalog's GitHub Pages signature matches the `server: GitHub.com`
-// header that GitHub's own site sends. Semantically odd, but a stable, real
-// detection the harness is meant to exercise.
+// Fixture note: github.com is intentionally absent from the live known-sites
+// fixture — its real stack is client-rendered and not reliably present in the
+// server HTML slice the prober captures, so an expected set would be flaky. The
+// GitHub Pages signature is hostname-gated to *.github.io, so github.com no
+// longer mis-detects as its own Pages product (see signatures.test.ts).
 
 interface Fixtures {
   [domain: string]: string[];

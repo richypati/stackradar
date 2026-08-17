@@ -1,0 +1,1336 @@
+{
+  "version": 1,
+  "generated": "2026-08-17T00:00:00Z",
+  "method": "Expected technology sets curated from public vendor documentation, public response headers/HTML observed at selection time, and widely documented engineering blog posts. Only catalog names (lib/signatures.js) are used. Where the expected set could not be established with confidence from public sources, the domain is marked skip:true and is excluded from scoring (never penalizes). Sources per domain in docs/BENCHMARK.md appendix.",
+  "ground_truth": {
+    "github.com": {
+      "expected": [
+        "Contentful",
+        "React",
+        "Ruby on Rails"
+      ],
+      "skip": false
+    },
+    "google.com": {
+      "expected": [],
+      "skip": true
+    },
+    "youtube.com": {
+      "expected": [],
+      "skip": true
+    },
+    "wikipedia.org": {
+      "expected": [],
+      "skip": true
+    },
+    "amazon.com": {
+      "expected": [],
+      "skip": true
+    },
+    "facebook.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "reddit.com": {
+      "expected": [
+        "Pusher",
+        "React"
+      ],
+      "skip": false
+    },
+    "twitter.com": {
+      "expected": [
+        "Cloudflare",
+        "Envoy Proxy",
+        "React"
+      ],
+      "skip": false
+    },
+    "linkedin.com": {
+      "expected": [],
+      "skip": true
+    },
+    "instagram.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "apple.com": {
+      "expected": [],
+      "skip": true
+    },
+    "microsoft.com": {
+      "expected": [],
+      "skip": true
+    },
+    "netflix.com": {
+      "expected": [
+        "Envoy Proxy",
+        "React"
+      ],
+      "skip": false
+    },
+    "cloudflare.com": {
+      "expected": [
+        "Cloudflare"
+      ],
+      "skip": false
+    },
+    "vercel.com": {
+      "expected": [
+        "Next.js",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "netlify.com": {
+      "expected": [
+        "Netlify",
+        "React"
+      ],
+      "skip": false
+    },
+    "shopify.com": {
+      "expected": [
+        "Cloudflare",
+        "Shopify"
+      ],
+      "skip": false
+    },
+    "airbnb.com": {
+      "expected": [],
+      "skip": true
+    },
+    "uber.com": {
+      "expected": [],
+      "skip": true
+    },
+    "stripe.com": {
+      "expected": [
+        "React",
+        "Stripe"
+      ],
+      "skip": false
+    },
+    "slack.com": {
+      "expected": [],
+      "skip": true
+    },
+    "zoom.us": {
+      "expected": [],
+      "skip": true
+    },
+    "notion.so": {
+      "expected": [
+        "Cloudflare",
+        "Next.js",
+        "React"
+      ],
+      "skip": false
+    },
+    "dropbox.com": {
+      "expected": [],
+      "skip": true
+    },
+    "adobe.com": {
+      "expected": [],
+      "skip": true
+    },
+    "wordpress.org": {
+      "expected": [
+        "PHP",
+        "WordPress"
+      ],
+      "skip": false
+    },
+    "wix.com": {
+      "expected": [
+        "Wix"
+      ],
+      "skip": false
+    },
+    "squarespace.com": {
+      "expected": [
+        "Squarespace"
+      ],
+      "skip": false
+    },
+    "webflow.com": {
+      "expected": [
+        "Cloudflare",
+        "React",
+        "Webflow"
+      ],
+      "skip": false
+    },
+    "ghost.org": {
+      "expected": [
+        "Ghost",
+        "Netlify",
+        "Node.js"
+      ],
+      "skip": false
+    },
+    "medium.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "substack.com": {
+      "expected": [
+        "Cloudflare",
+        "Next.js",
+        "React"
+      ],
+      "skip": false
+    },
+    "discord.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "twitch.tv": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "spotify.com": {
+      "expected": [
+        "Envoy Proxy",
+        "Google Cloud Load Balancer",
+        "React"
+      ],
+      "skip": false
+    },
+    "soundcloud.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "pinterest.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "tumblr.com": {
+      "expected": [],
+      "skip": true
+    },
+    "quora.com": {
+      "expected": [],
+      "skip": true
+    },
+    "stackoverflow.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "getbootstrap.com": {
+      "expected": [
+        "Bootstrap",
+        "Cloudflare",
+        "Fastly"
+      ],
+      "skip": false
+    },
+    "tailwindcss.com": {
+      "expected": [
+        "Cloudflare",
+        "Next.js",
+        "React",
+        "Tailwind CSS",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "reactjs.org": {
+      "expected": [
+        "Docusaurus",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "vuejs.org": {
+      "expected": [
+        "Netlify",
+        "Vue.js"
+      ],
+      "skip": false
+    },
+    "angular.io": {
+      "expected": [
+        "Angular"
+      ],
+      "skip": false
+    },
+    "nuxt.com": {
+      "expected": [
+        "Nuxt.js",
+        "Vercel",
+        "Vue.js"
+      ],
+      "skip": false
+    },
+    "svelte.dev": {
+      "expected": [
+        "Svelte / SvelteKit",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "astro.build": {
+      "expected": [
+        "Astro",
+        "Cloudflare"
+      ],
+      "skip": false
+    },
+    "nextjs.org": {
+      "expected": [
+        "Next.js",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "remix.run": {
+      "expected": [
+        "React",
+        "Remix"
+      ],
+      "skip": false
+    },
+    "docusaurus.io": {
+      "expected": [
+        "Cloudflare",
+        "Docusaurus",
+        "Netlify",
+        "React"
+      ],
+      "skip": false
+    },
+    "jekyllrb.com": {
+      "expected": [
+        "Fastly",
+        "Jekyll"
+      ],
+      "skip": false
+    },
+    "hugo.dev": {
+      "expected": [
+        "Hugo",
+        "Netlify"
+      ],
+      "skip": false
+    },
+    "gatsbyjs.com": {
+      "expected": [
+        "Gatsby",
+        "Netlify",
+        "React"
+      ],
+      "skip": false
+    },
+    "vitejs.dev": {
+      "expected": [],
+      "skip": true
+    },
+    "expressjs.com": {
+      "expected": [
+        "Cloudflare",
+        "Express",
+        "Fastly",
+        "Node.js"
+      ],
+      "skip": false
+    },
+    "laravel.com": {
+      "expected": [
+        "Cloudflare",
+        "Laravel",
+        "PHP"
+      ],
+      "skip": false
+    },
+    "djangoproject.com": {
+      "expected": [
+        "Django"
+      ],
+      "skip": false
+    },
+    "rubyonrails.org": {
+      "expected": [
+        "Fastly",
+        "Ruby on Rails"
+      ],
+      "skip": false
+    },
+    "supabase.com": {
+      "expected": [
+        "Next.js",
+        "React",
+        "Supabase",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "firebase.google.com": {
+      "expected": [
+        "Firebase",
+        "Google Analytics"
+      ],
+      "skip": false
+    },
+    "auth0.com": {
+      "expected": [
+        "Auth0",
+        "Cloudflare",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "okta.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Okta",
+        "React"
+      ],
+      "skip": false
+    },
+    "keycloak.org": {
+      "expected": [
+        "Fastly",
+        "Keycloak"
+      ],
+      "skip": false
+    },
+    "paypal.com": {
+      "expected": [
+        "Cloudflare",
+        "PayPal",
+        "React"
+      ],
+      "skip": false
+    },
+    "squareup.com": {
+      "expected": [
+        "Cloudflare",
+        "Square"
+      ],
+      "skip": false
+    },
+    "razorpay.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Razorpay",
+        "React"
+      ],
+      "skip": false
+    },
+    "klarna.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Klarna",
+        "Next.js",
+        "React"
+      ],
+      "skip": false
+    },
+    "adyen.com": {
+      "expected": [
+        "Adyen",
+        "Netlify",
+        "React"
+      ],
+      "skip": false
+    },
+    "mailchimp.com": {
+      "expected": [
+        "Akamai",
+        "Envoy Proxy",
+        "Mailchimp",
+        "React"
+      ],
+      "skip": false
+    },
+    "sendgrid.com": {
+      "expected": [
+        "SendGrid",
+        "React"
+      ],
+      "skip": false
+    },
+    "intercom.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Intercom",
+        "React"
+      ],
+      "skip": false
+    },
+    "crisp.chat": {
+      "expected": [
+        "Cloudflare",
+        "Crisp",
+        "React"
+      ],
+      "skip": false
+    },
+    "zendesk.com": {
+      "expected": [
+        "Cloudflare",
+        "React",
+        "Zendesk"
+      ],
+      "skip": false
+    },
+    "hubspot.com": {
+      "expected": [
+        "Cloudflare",
+        "HubSpot",
+        "React"
+      ],
+      "skip": false
+    },
+    "salesforce.com": {
+      "expected": [
+        "React",
+        "Salesforce Commerce Cloud"
+      ],
+      "skip": false
+    },
+    "sap.com": {
+      "expected": [],
+      "skip": true
+    },
+    "oracle.com": {
+      "expected": [],
+      "skip": true
+    },
+    "ibm.com": {
+      "expected": [],
+      "skip": true
+    },
+    "intel.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "amd.com": {
+      "expected": [],
+      "skip": true
+    },
+    "nvidia.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "cisco.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "juniper.net": {
+      "expected": [
+        "AWS Elastic Load Balancer",
+        "React"
+      ],
+      "skip": false
+    },
+    "paloaltonetworks.com": {
+      "expected": [
+        "Google Cloud Load Balancer",
+        "React"
+      ],
+      "skip": false
+    },
+    "fortinet.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "akamai.com": {
+      "expected": [
+        "Akamai"
+      ],
+      "skip": false
+    },
+    "fastly.com": {
+      "expected": [
+        "Fastly",
+        "React"
+      ],
+      "skip": false
+    },
+    "amazonaws.com": {
+      "expected": [
+        "AWS CloudFront",
+        "AWS Elastic Load Balancer"
+      ],
+      "skip": false
+    },
+    "azure.microsoft.com": {
+      "expected": [
+        "Microsoft Azure",
+        "React"
+      ],
+      "skip": false
+    },
+    "cloud.google.com": {
+      "expected": [
+        "Google Analytics",
+        "React"
+      ],
+      "skip": false
+    },
+    "digitalocean.com": {
+      "expected": [
+        "Cloudflare",
+        "DigitalOcean",
+        "React"
+      ],
+      "skip": false
+    },
+    "linode.com": {
+      "expected": [
+        "Linode",
+        "React"
+      ],
+      "skip": false
+    },
+    "hetzner.com": {
+      "expected": [
+        "Hetzner"
+      ],
+      "skip": false
+    },
+    "ovhcloud.com": {
+      "expected": [
+        "OVH",
+        "React"
+      ],
+      "skip": false
+    },
+    "vultr.com": {
+      "expected": [
+        "React",
+        "Vultr"
+      ],
+      "skip": false
+    },
+    "render.com": {
+      "expected": [
+        "Cloudflare",
+        "React",
+        "Render"
+      ],
+      "skip": false
+    },
+    "fly.io": {
+      "expected": [
+        "Fly.io",
+        "React"
+      ],
+      "skip": false
+    },
+    "neon.tech": {
+      "expected": [
+        "Cloudflare",
+        "Neon",
+        "Next.js",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "planetscale.com": {
+      "expected": [
+        "Cloudflare",
+        "Next.js",
+        "PlanetScale",
+        "React"
+      ],
+      "skip": false
+    },
+    "mongodb.com": {
+      "expected": [
+        "Envoy Proxy",
+        "MongoDB Atlas",
+        "Next.js",
+        "React"
+      ],
+      "skip": false
+    },
+    "clickhouse.com": {
+      "expected": [
+        "ClickHouse",
+        "Cloudflare",
+        "Docusaurus",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "redis.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "datadoghq.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Datadog",
+        "React"
+      ],
+      "skip": false
+    },
+    "newrelic.com": {
+      "expected": [
+        "New Relic",
+        "React"
+      ],
+      "skip": false
+    },
+    "sentry.io": {
+      "expected": [
+        "Google Cloud Load Balancer",
+        "React",
+        "Sentry"
+      ],
+      "skip": false
+    },
+    "grafana.com": {
+      "expected": [
+        "Google Cloud Load Balancer",
+        "Grafana",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "elastic.co": {
+      "expected": [
+        "Google Cloud Load Balancer",
+        "Kibana",
+        "Nginx",
+        "React"
+      ],
+      "skip": false
+    },
+    "logrocket.com": {
+      "expected": [
+        "Cloudflare",
+        "LogRocket",
+        "React"
+      ],
+      "skip": false
+    },
+    "bugsnag.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Bugsnag",
+        "React"
+      ],
+      "skip": false
+    },
+    "rollbar.com": {
+      "expected": [
+        "Cloudflare",
+        "Google Cloud Load Balancer",
+        "React",
+        "Rollbar"
+      ],
+      "skip": false
+    },
+    "segment.com": {
+      "expected": [
+        "React",
+        "Segment"
+      ],
+      "skip": false
+    },
+    "mixpanel.com": {
+      "expected": [
+        "Google Cloud Load Balancer",
+        "Mixpanel",
+        "React"
+      ],
+      "skip": false
+    },
+    "amplitude.com": {
+      "expected": [
+        "Amplitude",
+        "Nginx",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "posthog.com": {
+      "expected": [
+        "Next.js",
+        "PostHog",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "heap.io": {
+      "expected": [
+        "Heap",
+        "Netlify",
+        "React"
+      ],
+      "skip": false
+    },
+    "fullstory.com": {
+      "expected": [
+        "FullStory",
+        "Netlify",
+        "React"
+      ],
+      "skip": false
+    },
+    "hotjar.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Hotjar",
+        "React"
+      ],
+      "skip": false
+    },
+    "mouseflow.com": {
+      "expected": [
+        "Cloudflare",
+        "Mouseflow",
+        "React"
+      ],
+      "skip": false
+    },
+    "meta.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "optimizely.com": {
+      "expected": [
+        "Optimizely",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "vwo.com": {
+      "expected": [
+        "Cloudflare",
+        "Google Cloud Load Balancer",
+        "React",
+        "VWO"
+      ],
+      "skip": false
+    },
+    "launchdarkly.com": {
+      "expected": [
+        "LaunchDarkly",
+        "Netlify",
+        "React"
+      ],
+      "skip": false
+    },
+    "hackerone.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "snyk.io": {
+      "expected": [
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "gitlab.com": {
+      "expected": [
+        "Cloudflare",
+        "GitLab Pages",
+        "React",
+        "Vue.js"
+      ],
+      "skip": false
+    },
+    "bitbucket.org": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "atlassian.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "trello.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "asana.com": {
+      "expected": [
+        "Netlify",
+        "React"
+      ],
+      "skip": false
+    },
+    "monday.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "figma.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "framer.com": {
+      "expected": [
+        "AWS CloudFront",
+        "Framer",
+        "React"
+      ],
+      "skip": false
+    },
+    "canva.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "dribbble.com": {
+      "expected": [
+        "AWS CloudFront",
+        "AWS Elastic Load Balancer",
+        "React"
+      ],
+      "skip": false
+    },
+    "unsplash.com": {
+      "expected": [
+        "Next.js",
+        "React"
+      ],
+      "skip": false
+    },
+    "shutterstock.com": {
+      "expected": [
+        "AWS Elastic Load Balancer",
+        "React"
+      ],
+      "skip": false
+    },
+    "gettyimages.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "imdb.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "goodreads.com": {
+      "expected": [],
+      "skip": true
+    },
+    "fandom.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "w3schools.com": {
+      "expected": [],
+      "skip": true
+    },
+    "freecodecamp.org": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "coursera.org": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "udemy.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "khanacademy.org": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "duolingo.com": {
+      "expected": [
+        "Nginx",
+        "React"
+      ],
+      "skip": false
+    },
+    "indeed.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "glassdoor.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "upwork.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "fiverr.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "toptal.com": {
+      "expected": [
+        "React",
+        "Next.js"
+      ],
+      "skip": false
+    },
+    "doordash.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "instacart.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "walmart.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "target.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "bestbuy.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "homedepot.com": {
+      "expected": [
+        "Google Cloud Load Balancer",
+        "Nginx",
+        "React"
+      ],
+      "skip": false
+    },
+    "lowes.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "costco.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "ikea.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "zara.com": {
+      "expected": [],
+      "skip": true
+    },
+    "nike.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "adidas.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "tesla.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "spacex.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "boeing.com": {
+      "expected": [
+        "AWS Elastic Load Balancer",
+        "React"
+      ],
+      "skip": false
+    },
+    "airbus.com": {
+      "expected": [],
+      "skip": true
+    },
+    "lockheedmartin.com": {
+      "expected": [],
+      "skip": true
+    },
+    "siemens.com": {
+      "expected": [],
+      "skip": true
+    },
+    "honeywell.com": {
+      "expected": [],
+      "skip": true
+    },
+    "3m.com": {
+      "expected": [],
+      "skip": true
+    },
+    "dupont.com": {
+      "expected": [],
+      "skip": true
+    },
+    "basf.com": {
+      "expected": [],
+      "skip": true
+    },
+    "dow.com": {
+      "expected": [],
+      "skip": true
+    },
+    "caterpillar.com": {
+      "expected": [],
+      "skip": true
+    },
+    "schneider-electric.com": {
+      "expected": [],
+      "skip": true
+    },
+    "abb.com": {
+      "expected": [],
+      "skip": true
+    },
+    "philips.com": {
+      "expected": [],
+      "skip": true
+    },
+    "medtronic.com": {
+      "expected": [],
+      "skip": true
+    },
+    "thermofisher.com": {
+      "expected": [],
+      "skip": true
+    },
+    "abbott.com": {
+      "expected": [],
+      "skip": true
+    },
+    "pfizer.com": {
+      "expected": [],
+      "skip": true
+    },
+    "merck.com": {
+      "expected": [],
+      "skip": true
+    },
+    "novartis.com": {
+      "expected": [],
+      "skip": true
+    },
+    "roche.com": {
+      "expected": [],
+      "skip": true
+    },
+    "amgen.com": {
+      "expected": [],
+      "skip": true
+    },
+    "modernatx.com": {
+      "expected": [],
+      "skip": true
+    },
+    "ge.com": {
+      "expected": [],
+      "skip": true
+    },
+    "openai.com": {
+      "expected": [
+        "Cloudflare",
+        "React",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "anthropic.com": {
+      "expected": [
+        "Cloudflare",
+        "Next.js",
+        "React"
+      ],
+      "skip": false
+    },
+    "booking.com": {
+      "expected": [
+        "AWS CloudFront",
+        "React"
+      ],
+      "skip": false
+    },
+    "expedia.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "zillow.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    },
+    "duckduckgo.com": {
+      "expected": [],
+      "skip": true
+    },
+    "mozilla.org": {
+      "expected": [
+        "Google Cloud Load Balancer",
+        "React"
+      ],
+      "skip": false
+    },
+    "mailgun.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "plausible.io": {
+      "expected": [
+        "Bunny",
+        "Plausible"
+      ],
+      "skip": false
+    },
+    "vercel.app": {
+      "expected": [
+        "Next.js",
+        "Vercel"
+      ],
+      "skip": false
+    },
+    "quantcast.com": {
+      "expected": [],
+      "skip": true
+    },
+    "statcounter.com": {
+      "expected": [],
+      "skip": true
+    },
+    "godaddy.com": {
+      "expected": [
+        "Cloudflare",
+        "React"
+      ],
+      "skip": false
+    },
+    "namecheap.com": {
+      "expected": [
+        "React"
+      ],
+      "skip": false
+    }
+  }
+}

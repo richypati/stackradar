@@ -666,6 +666,28 @@ describe("key ownership (accounts)", () => {
     const sandboxBody = (await sandboxList.json()) as { data: Array<{ domain: string }> };
     expect(sandboxBody.data.some((d) => d.domain === "attacker-owned.example.com")).toBe(true);
   });
+
+  it("dedupes repeated tracking of the same (owner, domain) — race-free (D1)", async () => {
+    const email = `dedupe-${Date.now()}@test.io`;
+    const cookie = await signupCookie(email);
+    const track = (d: string) =>
+      SELF.fetch(`${BASE}/api/v1/alerts/track`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie },
+        body: JSON.stringify({ domain: d }),
+      });
+    // Sequential duplicate tracks: second must be a no-op.
+    expect((await track("dedupe.example.com")).status).toBe(200);
+    expect((await track("dedupe.example.com")).status).toBe(200);
+    // Normalized (case/trim) variants resolve to the same row.
+    expect((await track("  Dedupe.Example.COM  ")).status).toBe(200);
+
+    const rows = (await env.DB.prepare(
+      "SELECT domain, owner_email FROM tracked_domains WHERE domain = ?"
+    ).bind("dedupe.example.com").all()).results as Array<{ domain: string; owner_email: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].owner_email).toBe(email);
+  });
 });
 
 describe("system endpoints are scoped to the key owner (C1)", () => {

@@ -702,7 +702,9 @@ export async function getRecentVisitors(env: Env, limit = 20, owner?: string): P
 }
 
 export async function addTrackedDomain(env: Env, email: string, domain: string, webhookUrl?: string, owner?: string): Promise<void> {
-  await env.DB.prepare("INSERT INTO tracked_domains (user_email, domain, webhook_url, owner_email) VALUES (?, ?, ?, ?)")
+  // INSERT OR IGNORE + the unique index on (owner_email, domain) close the
+  // dedupe race: a concurrent duplicate track is a no-op instead of a second row.
+  await env.DB.prepare("INSERT OR IGNORE INTO tracked_domains (user_email, domain, webhook_url, owner_email) VALUES (?, ?, ?, ?)")
     .bind(email, domain, webhookUrl ?? null, owner ?? email)
     .run();
 }

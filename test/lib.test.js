@@ -599,15 +599,37 @@ async function testProber() {
   await test('computeBudgetModel returns transparent tiers, confidence & disclaimer', () => {
     const low = computeBudgetModel([{ name: 'Next.js', estimated_cost: 200 }]);
     assert.strictEqual(low.estimated_total_usd, 200);
-    assert.strictEqual(low.tier, 'Bootstrap (<$800/mo)');
+    assert.strictEqual(low.tier, 'Fingerprint estimate — not verified spend');
     assert.strictEqual(low.method, 'catalog_estimate');
     assert.strictEqual(low.confidence, 'low');
     assert.ok(low.disclaimer.includes('estimate'), 'disclaimer should mention estimate');
 
-    const high = computeBudgetModel(
+    // Honest-labeling: the tier is a catalog fingerprint sum, never a verified
+    // lead-rank band. A shallow (single-category, low-coverage) stack stays low.
+    const shallow = computeBudgetModel(
       Array.from({ length: 10 }, (_, i) => ({ name: `T${i}`, estimated_cost: 1000 }))
     );
-    assert.strictEqual(high.confidence, 'high');
+    assert.strictEqual(shallow.confidence, 'medium', '10 hits with no category coverage is medium, not high');
+    assert.strictEqual(shallow.tier, 'Fingerprint estimate — not verified spend');
+
+    // Real depth (>=4 categories with >=12 weighted evidence) registers high.
+    const deep = computeBudgetModel(
+      [
+        { name: 'A1', category: 'framework', confidence: 'high', estimated_cost: 500 },
+        { name: 'A2', category: 'framework', confidence: 'high', estimated_cost: 500 },
+        { name: 'B1', category: 'database', confidence: 'high', estimated_cost: 500 },
+        { name: 'B2', category: 'database', confidence: 'high', estimated_cost: 500 },
+        { name: 'C1', category: 'auth', confidence: 'high', estimated_cost: 500 },
+        { name: 'C2', category: 'auth', confidence: 'high', estimated_cost: 500 },
+        { name: 'D1', category: 'payments', confidence: 'high', estimated_cost: 500 },
+        { name: 'D2', category: 'payments', confidence: 'high', estimated_cost: 500 },
+        { name: 'E1', category: 'infra', confidence: 'high', estimated_cost: 500 },
+        { name: 'E2', category: 'infra', confidence: 'high', estimated_cost: 500 },
+        { name: 'E3', category: 'infra', confidence: 'high', estimated_cost: 500 },
+        { name: 'E4', category: 'infra', confidence: 'high', estimated_cost: 500 },
+      ]
+    );
+    assert.strictEqual(deep.confidence, 'high', 'deep multi-category stack with 12+ evidence is high');
   });
 
   await test('analyzeDomain rejects invalid input before any network', async () => {

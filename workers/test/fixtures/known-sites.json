@@ -11,7 +11,6 @@
   "wix.com": ["Wix", "Google Cloud Load Balancer"],
   "shopify.com": ["Shopify", "Cloudflare"],
   "stripe.com": ["Next.js"],
-  "github.com": ["GitHub Pages", "Contentful", "Amazon S3", "D3.js"],
   "gitlab.com": ["Vue.js", "Cloudflare", "Nuxt.js", "Marketo", "Optimizely", "OneTrust", "Cloudinary"],
   "code.jquery.com": ["jQuery", "WordPress", "PHP"],
   "gatsbyjs.com": ["Gatsby", "Netlify", "Contentful"],
@@ -19,7 +18,7 @@
   "vuejs.org": ["Vue.js", "VitePress", "Netlify", "Fathom"],
   "astro.build": ["Astro", "Cloudflare", "Fathom"],
   "gohugo.io": ["Hugo", "Alpine.js", "Netlify", "Google Analytics"],
-  "jekyllrb.com": ["Jekyll", "Fastly", "Google Analytics", "jsDelivr", "GitHub Pages"],
+  "jekyllrb.com": ["Jekyll", "Fastly", "Google Analytics", "jsDelivr"],
   "docusaurus.io": ["Docusaurus", "Cloudflare", "Netlify", "Google Analytics"],
   "getbootstrap.com": ["Bootstrap", "Cloudflare", "Fastly", "jsDelivr", "Fathom"],
   "react.dev": ["Vercel", "Next.js", "Google Analytics"],
@@ -36,7 +35,7 @@
   "grafana.com": ["Grafana", "Next.js", "Vercel", "Google Cloud Load Balancer", "Storyblok"],
   "sanity.io": ["Sanity", "Astro", "Vercel"],
   "auth0.com": ["Auth0", "Next.js", "Cloudflare", "Vercel", "Adobe Analytics"],
-  "keycloak.org": ["Keycloak", "Bootstrap", "Fastly", "Google Analytics", "GitHub Pages"],
+  "keycloak.org": ["Keycloak", "Bootstrap", "Fastly", "Google Analytics"],
   "zendesk.com": ["Zendesk", "Next.js", "Cloudflare"],
   "woocommerce.com": ["WooCommerce", "WordPress", "Wistia"]
 }
