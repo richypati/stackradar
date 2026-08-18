@@ -6,6 +6,9 @@ export interface Env {
   ENRICHMENT_MODE?: string;
   ENRICHMENT_PROVIDER_URL?: string;
   ENRICHMENT_PROVIDER_TOKEN?: string;
+  BUZZ_RELAY_URL?: string;
+  BUZZ_PRIVATE_KEY?: string;
+  BUZZ_AUTH_TAG?: string;
 }
 
 declare module "cloudflare:test" {
@@ -122,6 +125,7 @@ export interface FeedbackRecord extends FeedbackInput {
   linked_ref: string | null;
   created_at: string;
   responded_at: string | null;
+  notified_at: string | null;
 }
 
 // Automated triage (CS PRD §2): route by type, escalate by severity. Severity P0
@@ -196,6 +200,37 @@ export async function setFeedbackStatus(env: Env, id: number, status: FeedbackSt
     `UPDATE feedback SET status = ?, responded_at = COALESCE(?, responded_at) WHERE id = ?`
   )
     .bind(status, respondedAt, id)
+    .run();
+  return Number(res.meta.changes) > 0 ? "ok" : "not_found";
+}
+
+/**
+ * P0 rows that still need a `[P0]` alert posted to #stack-radar-app. The
+ * `notified_at IS NULL` predicate is the dedupe key: a row that already fired
+ * is invisible to the next poll. Ordered oldest-first so the longest-waiting
+ * P0 surfaces first.
+ */
+export async function listPendingP0Feedback(env: Env, limit = 20): Promise<FeedbackRecord[]> {
+  const res = await env.DB.prepare(
+    `SELECT * FROM feedback
+     WHERE severity = 'P0' AND status = 'new' AND notified_at IS NULL
+     ORDER BY created_at ASC LIMIT ?`
+  )
+    .bind(limit)
+    .all();
+  return res.results as unknown as FeedbackRecord[];
+}
+
+/**
+ * Mark a P0 row as notified. Called ONLY after a confirmed channel send; the
+ * status move to 'triaged' mirrors what manual triage would do (owner is
+ * already security+dev from severity escalation).
+ */
+export async function markFeedbackNotified(env: Env, id: number): Promise<"ok" | "not_found"> {
+  const res = await env.DB.prepare(
+    `UPDATE feedback SET notified_at = ?, status = 'triaged' WHERE id = ?`
+  )
+    .bind(new Date().toISOString(), id)
     .run();
   return Number(res.meta.changes) > 0 ? "ok" : "not_found";
 }

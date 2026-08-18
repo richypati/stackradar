@@ -1,5 +1,6 @@
 import { handleApi } from "./routes";
 import { runCacheMaintenance, runProdCron } from "./lib/maintenance";
+import { runP0AlertPoll } from "./lib/p0Alert";
 import type { PaymentEnv } from "./lib/payments";
 
 type WorkerEnv = PaymentEnv & { ASSETS: Fetcher };
@@ -23,7 +24,9 @@ export default {
   async scheduled(controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
     const cron = controller.cron;
     try {
-      if (cron === "*/30 * * * *") {
+      if (cron === "*/2 * * * *") {
+        await runP0AlertPoll(env);
+      } else if (cron === "*/30 * * * *") {
         await runCacheMaintenance(env);
       } else if (cron === "0 * * * *") {
         await runProdCron(env);
