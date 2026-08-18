@@ -157,7 +157,9 @@ CREATE TABLE IF NOT EXISTS feedback (
   message TEXT NOT NULL,
   linked_ref TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  responded_at DATETIME
+  responded_at DATETIME,
+  notified_at DATETIME
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_owner ON feedback(owner, status);
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_p0_pending ON feedback(severity, status, notified_at);
