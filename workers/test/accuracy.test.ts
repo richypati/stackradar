@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { env } from "cloudflare:test";
 import { analyzeDomain } from "../src/lib/prober";
+import { scoreDomain, aggregate } from "../../lib/scoring";
 import fixturesRaw from "./fixtures/known-sites.json?raw";
 
 // Injected at bundle time from vitest.config.ts (process.env is empty inside the
@@ -57,40 +58,37 @@ async function runFixturesUncached(): Promise<HarnessSummary> {
   for (const [domain, expected] of Object.entries(fixtures)) {
     const r = await analyzeDomain(env, domain, true);
     const detected = r.tech_stack.map((t) => t.name);
-    const expectedSet = new Set(expected);
-    const detectedSet = new Set(detected);
-    const matchedCount = expected.filter((t) => detectedSet.has(t)).length;
+    // Shared scoring math (lib/scoring.js) — identical to the 200-domain
+    // benchmark runner and the CI regression gate. No divergent precision/recall.
+    const s = scoreDomain(expected, detected);
     reports.push({
       domain,
       expected,
       detected,
-      missed: expected.filter((t) => !detectedSet.has(t)),
-      falsePositives: detected.filter((t) => !expectedSet.has(t)),
-      precision: detected.length ? matchedCount / detected.length : 0,
-      recall: matchedCount / expected.length,
+      missed: expected.filter((t) => !new Set(detected).has(t)),
+      falsePositives: detected.filter((t) => !new Set(expected).has(t)),
+      precision: s.precision,
+      recall: s.recall,
     });
   }
 
-  let matched = 0;
-  let detectedCount = 0;
-  let expectedCount = 0;
-  let passedDomains = 0;
-
-  for (const r of reports) {
-    matched += r.expected.length - r.missed.length;
-    detectedCount += r.detected.length;
-    expectedCount += r.expected.length;
-    if (r.missed.length === 0) passedDomains += 1;
-  }
+  const agg = aggregate(
+    reports.map((r) => ({
+      matched: r.expected.length - r.missed.length,
+      expected: r.expected.length,
+      detected: r.detected.length,
+      falsePositives: r.falsePositives.length,
+    })),
+  );
 
   return {
     reports,
-    matched,
-    detectedCount,
-    expectedCount,
-    passedDomains,
-    precision: detectedCount ? matched / detectedCount : 0,
-    recall: expectedCount ? matched / expectedCount : 0,
+    matched: agg.totalMatched,
+    detectedCount: agg.totalDetected,
+    expectedCount: agg.totalExpected,
+    passedDomains: reports.filter((r) => r.missed.length === 0).length,
+    precision: agg.precision,
+    recall: agg.recall,
   };
 }
 

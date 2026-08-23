@@ -31,14 +31,16 @@
       "expected": [
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "reddit.com": {
       "expected": [
         "Pusher",
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "twitter.com": {
       "expected": [
@@ -56,7 +58,8 @@
       "expected": [
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "apple.com": {
       "expected": [],
@@ -71,7 +74,8 @@
         "Envoy Proxy",
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "cloudflare.com": {
       "expected": [
@@ -151,13 +155,15 @@
       "expected": [
         "Wix"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "squarespace.com": {
       "expected": [
         "Squarespace"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "webflow.com": {
       "expected": [
@@ -513,7 +519,8 @@
         "React",
         "Salesforce Commerce Cloud"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "sap.com": {
       "expected": [],
@@ -531,7 +538,8 @@
       "expected": [
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "amd.com": {
       "expected": [],
@@ -541,13 +549,15 @@
       "expected": [
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "cisco.com": {
       "expected": [
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "juniper.net": {
       "expected": [
@@ -573,14 +583,16 @@
       "expected": [
         "Akamai"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "fastly.com": {
       "expected": [
         "Fastly",
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "amazonaws.com": {
       "expected": [
@@ -594,14 +606,16 @@
         "Microsoft Azure",
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "cloud.google.com": {
       "expected": [
         "Google Analytics",
         "React"
       ],
-      "skip": false
+      "skip": false,
+      "prospecting": true
     },
     "digitalocean.com": {
       "expected": [

@@ -1,0 +1,18 @@
+{
+  "source": "QA re-probe 2026-08-23 on master 415c5c9 (published benchmark). Baseline for regression gating: a PR must not regress these numbers below the tolerance. The customer bars (FP <= 15%, prospecting recall >= 70%) are enforced separately by the --gate flag.",
+  "generated_at": "2026-08-23T00:00:00Z",
+  "scored": 152,
+  "aggregate": {
+    "coverage": 0.757,
+    "precision": 0.614,
+    "recall": 0.459,
+    "fpRate": 0.386,
+    "f1": 0.526
+  },
+  "prospecting": {
+    "scored": 14,
+    "recall": 0.0,
+    "precision": 0.0,
+    "fpRate": 0.0
+  }
+}

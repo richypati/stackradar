@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node test/app.test.js && node test/lib.test.js && node test/stripe.test.js && node test/api.test.js && node scripts/full_e2e_suite.js && node test/contract.test.js",
+    "test": "node test/scoring.test.js && node test/app.test.js && node test/lib.test.js && node test/stripe.test.js && node test/api.test.js && node scripts/full_e2e_suite.js && node test/contract.test.js",
     "sync:public": "node scripts/sync_public.js",
     "check:public": "node scripts/sync_public.js --check",
     "monitor": "node lib/monitor.js"

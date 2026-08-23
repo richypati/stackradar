@@ -26,10 +26,20 @@
  *   node scripts/benchmark_200.js              # run (uses cache), print report
  *   node scripts/benchmark_200.js --force      # re-probe every domain
  *   node scripts/benchmark_200.js --out OUTBOX # write report to a path
+ *   node scripts/benchmark_200.js --gate       # enforce the release gate (exit != 0 on breach)
+ *   node scripts/benchmark_200.js --gate-fp 15 --gate-recall-prospecting 70
+ *     # override the gate bars: max FP rate % (default 15) and min prospecting
+ *     # recall % (default 70, the customer's bar). --gate implies these.
+ *
+ * The gate (QA): the published page stays the scoreboard, but the same command
+ * now also returns a verdict. Exit code 0 = bars met; non-zero = a customer bar
+ * is missed (blocks shipping). Shared scoring math lives in lib/scoring.js so
+ * the scoreboard, the live vitest harness, and CI cannot drift apart.
  */
 const fs = require("fs");
 const path = require("path");
 const { analyzeDomain } = require("../lib/prober");
+const { scoreDomain, aggregate, gateVerdict } = require("../lib/scoring");
 
 const ROOT = path.join(__dirname, "..");
 const SAMPLE = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "benchmark-sample.json"), "utf8"));
@@ -41,8 +51,18 @@ const CACHE_DIR = path.join(ROOT, ".scratch");
 const CACHE_FILE = path.join(CACHE_DIR, "benchmark-results.json");
 
 const force = process.argv.includes("--force");
+const gateEnabled = process.argv.includes("--gate");
 const outIdx = process.argv.indexOf("--out");
 const outPath = outIdx >= 0 ? process.argv[outIdx + 1] : null;
+const jsonIdx = process.argv.indexOf("--json");
+const jsonPath = jsonIdx >= 0 ? process.argv[jsonIdx + 1] : null;
+
+function argValue(flag, def) {
+  const i = process.argv.indexOf(flag);
+  return i >= 0 ? Number(process.argv[i + 1]) : def;
+}
+const gateFp = argValue("--gate-fp", 15);
+const gateRecallProspecting = argValue("--gate-recall-prospecting", 70);
 
 async function loadResults() {
   if (force) return {};
@@ -62,18 +82,7 @@ function saveResults(results) {
 }
 
 function score(domain, expected, detectedNames) {
-  const expectedSet = new Set(expected);
-  const detectedSet = new Set(detectedNames);
-  const matched = expected.filter((t) => detectedSet.has(t)).length;
-  const falsePositives = detectedNames.filter((t) => !expectedSet.has(t)).length;
-  return {
-    matched,
-    expected: expected.length,
-    detected: detectedNames.length,
-    falsePositives,
-    recall: expected.length ? matched / expected.length : 1,
-    precision: detectedNames.length ? matched / detectedNames.length : 0,
-  };
+  return scoreDomain(expected, detectedNames);
 }
 
 async function main() {
@@ -112,24 +121,13 @@ async function main() {
 
   saveResults(results);
 
-  // Aggregate
-  let totalDetected = 0;
-  let totalExpected = 0;
-  let totalMatched = 0;
-  let totalFP = 0;
-  let covered = 0;
-  for (const r of reports) {
-    totalDetected += r.detected;
-    totalExpected += r.expected;
-    totalMatched += r.matched;
-    totalFP += r.falsePositives;
-    if (r.detected > 0) covered += 1;
-  }
-  const precision = totalDetected ? totalMatched / totalDetected : 0;
-  const recall = totalExpected ? totalMatched / totalExpected : 0;
-  const fpRate = totalDetected ? totalFP / totalDetected : 0;
-  const f1 = precision + recall > 0 ? 2 * ((precision * recall) / (precision + recall)) : 0;
-  const coverage = reports.length ? covered / reports.length : 0;
+  const agg = aggregate(reports);
+
+  // Prospecting dimension: recall + FP on the customer's exact target accounts,
+  // reported as its own number so "recall ~70% on real prospecting categories"
+  // is a single auditable metric, not buried in the 152-domain aggregate.
+  const prospectingReports = reports.filter((r) => GROUND_TRUTH[r.domain] && GROUND_TRUTH[r.domain].prospecting);
+  const prospectingAgg = prospectingReports.length ? aggregate(prospectingReports) : null;
 
   const lines = [];
   lines.push(`StackRadar Accuracy / Coverage Benchmark`);
@@ -137,11 +135,19 @@ async function main() {
   lines.push(`Sample: ${reports.length} scored domains (${skipped.length} skipped/uncertain) | run ${new Date().toISOString()} | force=${force}`);
   lines.push("");
   lines.push(`AGGREGATE`);
-  lines.push(`  coverage    = ${(coverage * 100).toFixed(1)}%  (${covered}/${reports.length} domains with a detection)`);
-  lines.push(`  precision   = ${(precision * 100).toFixed(1)}%  (${totalMatched}/${totalDetected} emitted were real)`);
-  lines.push(`  recall      = ${(recall * 100).toFixed(1)}%  (${totalMatched}/${totalExpected} expected found)`);
-  lines.push(`  F1          = ${(f1 * 100).toFixed(1)}%`);
-  lines.push(`  FP rate     = ${(fpRate * 100).toFixed(1)}%  (${totalFP} false positives / ${totalDetected} detections)`);
+  lines.push(`  coverage    = ${(agg.coverage * 100).toFixed(1)}%  (${agg.covered}/${agg.scored} domains with a detection)`);
+  lines.push(`  precision   = ${(agg.precision * 100).toFixed(1)}%  (${agg.totalMatched}/${agg.totalDetected} emitted were real)`);
+  lines.push(`  recall      = ${(agg.recall * 100).toFixed(1)}%  (${agg.totalMatched}/${agg.totalExpected} expected found)`);
+  lines.push(`  F1          = ${(agg.f1 * 100).toFixed(1)}%`);
+  lines.push(`  FP rate     = ${(agg.fpRate * 100).toFixed(1)}%  (${agg.totalFP} false positives / ${agg.totalDetected} detections)`);
+  if (prospectingAgg) {
+    lines.push("");
+    lines.push(`PROSPECTING (customer target accounts: ${prospectingReports.length} domains)`);
+    lines.push(`  recall      = ${(prospectingAgg.recall * 100).toFixed(1)}%  (${prospectingAgg.totalMatched}/${prospectingAgg.totalExpected} expected found)`);
+    lines.push(`  precision   = ${(prospectingAgg.precision * 100).toFixed(1)}%  (${prospectingAgg.totalMatched}/${prospectingAgg.totalDetected} emitted were real)`);
+    lines.push(`  FP rate     = ${(prospectingAgg.fpRate * 100).toFixed(1)}%  (${prospectingAgg.totalFP} false positives / ${prospectingAgg.totalDetected} detections)`);
+    lines.push(`  domains     : ${prospectingReports.map((r) => r.domain).join(", ")}`);
+  }
   lines.push("");
   lines.push(`PER-DOMAIN (missed / false-positive flagged)`);
   for (const r of reports) {
@@ -165,6 +171,56 @@ async function main() {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, report + "\n");
     console.log(`\nWrote report to ${full}`);
+  }
+
+  if (jsonPath) {
+    const summary = {
+      generated_at: new Date().toISOString(),
+      scored: agg.scored,
+      skipped: skipped.length,
+      aggregate: {
+        coverage: agg.coverage,
+        precision: agg.precision,
+        recall: agg.recall,
+        fpRate: agg.fpRate,
+        f1: agg.f1,
+      },
+      prospecting: prospectingAgg
+        ? {
+            scored: prospectingAgg.scored,
+            recall: prospectingAgg.recall,
+            precision: prospectingAgg.precision,
+            fpRate: prospectingAgg.fpRate,
+          }
+        : null,
+    };
+    if (gateEnabled) {
+      summary.gate = gateVerdict(agg, prospectingAgg, {
+        gateFpPercent: gateFp,
+        gateRecallProspectingPercent: gateRecallProspecting,
+      });
+    }
+    const full = path.resolve(ROOT, jsonPath);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, JSON.stringify(summary, null, 2) + "\n");
+  }
+
+  if (gateEnabled) {
+    const verdict = gateVerdict(agg, prospectingAgg, {
+      gateFpPercent: gateFp,
+      gateRecallProspectingPercent: gateRecallProspecting,
+    });
+    console.log("");
+    console.log(`GATE (FP cap ${gateFp}% / prospecting recall bar ${gateRecallProspecting}%)`);
+    if (verdict.pass) {
+      console.log(`  PASS — customer bars met.`);
+    } else {
+      console.log(`  FAIL — blocks shipping:`);
+      for (const r of verdict.reasons) console.log(`    - ${r}`);
+    }
+    if (!verdict.pass) {
+      process.exitCode = 1;
+    }
   }
 }
 

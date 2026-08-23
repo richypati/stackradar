@@ -14,6 +14,11 @@ export default defineWorkersConfig({
   },
   test: {
     setupFiles: ["./test/apply-schema.ts"],
+    // fp-canary.test.ts is the release-gate FP regression guard: it asserts the
+    // target resource-context behavior and is intentionally RED until Dev's FP
+    // reduction lands. It must NOT break the default suite (which blocks every
+    // PR); the dedicated `regression-gate` CI job runs it explicitly.
+    exclude: ["**/node_modules/**", "test/fp-canary.test.ts"],
     poolOptions: {
       workers: {
         wrangler: { configPath: "./wrangler.toml", environment: "test" },

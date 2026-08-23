@@ -133,3 +133,55 @@ jobs:
         echo "Live accuracy harness ran. The test output above shows the per-domain"
         echo "precision/recall lines and the aggregate gate (precision >= 0.5, recall >= 0.9)."
         echo "A non-zero exit from the harness step fails this job."
+
+    # Weekly re-baseline: refresh the committed benchmark-baseline.json from a
+    # live probe so the PR regression gate tracks real drift instead of an
+    # ever-staler snapshot. Opened as a PR (branch protection blocks direct push
+    # to master/main) for an operator review, not auto-merged.
+    - name: Re-baseline the committed benchmark snapshot
+      if: github.event_name == 'schedule'
+      run: node scripts/benchmark_200.js --force --json scripts/benchmark-baseline.json
+
+    - name: Open Re-baseline PR
+      if: github.event_name == 'schedule'
+      uses: peter-evans/create-pull-request@v6
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
+        commit-message: "chore(benchmark): refresh accuracy baseline from live probe"
+        branch: ci/rebaseline-benchmark
+        delete-branch: true
+        title: "chore(benchmark): refresh accuracy baseline"
+        body: |
+          Automated weekly re-baseline of `scripts/benchmark-baseline.json` from a
+          live probe of the fixed 200-domain sample. Review the diff before merging;
+          a big drop would be a real accuracy regression, not a baseline change.
+
+  regression-gate:
+    name: Accuracy Regression & Release Gate
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Source Code
+      uses: actions/checkout@v4
+
+    - name: Use Node.js 22.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22.x
+        cache: 'npm'
+
+    - name: Install Dependencies
+      run: npm ci
+
+    - name: Install Workers Dependencies
+      working-directory: workers
+      run: npm ci
+
+    - name: Run Benchmark + Gate (live probe of the fixed 200-domain sample)
+      run: node scripts/benchmark_200.js --force --gate --json /tmp/current.json
+
+    - name: Enforce Regression + Customer Bars vs Baseline
+      run: node scripts/regression_gate.js --current /tmp/current.json --baseline scripts/benchmark-baseline.json
+
+    - name: Run FP Canary Signatures (offline; red until resource-context anchoring lands)
+      working-directory: workers
+      run: npx vitest run --config vitest.gate.config.ts
