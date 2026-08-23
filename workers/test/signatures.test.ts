@@ -136,11 +136,15 @@ describe("signatures catalog", () => {
     expect(xVarnish.some(m => m.name === "Varnish")).toBe(true);
   });
 
-  it("does not match Anthropic from prose text", () => {
+  it("does not match Anthropic from prose text or a bare anchor link", () => {
     const prose = matchSignatures({}, `<html><p>Built with Claude and Anthropic</p></html>`);
     expect(prose.some(m => m.name === "Anthropic")).toBe(false);
+    // A bare anchor link to the vendor homepage is a sponsor/credit, not a load.
     const linked = matchSignatures({}, `<html><a href="https://anthropic.com">Claude</a></html>`);
-    expect(linked.some(m => m.name === "Anthropic")).toBe(true);
+    expect(linked.some(m => m.name === "Anthropic")).toBe(false);
+    // A genuine resource load still detects it.
+    const loaded = matchSignatures({}, `<html><script src="https://cdn.anthropic.com/claude.js"></script></html>`);
+    expect(loaded.some(m => m.name === "Anthropic")).toBe(true);
   });
 
   it("does not match GitHub Pages from a referenced github.io URL or a bare GitHub.com header", () => {

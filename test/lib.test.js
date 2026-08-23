@@ -494,6 +494,40 @@ async function testSignatures() {
     assert.strictEqual(matchSignatures(null, null).length, 0);
   });
 
+  // Regression tests for the customer's highest-FP rows (FP reduction target #1).
+  // A host-shaped pattern must fire only when the vendor is actually LOADED, not
+  // when it appears in a footer credit, sponsor link, or prefetch/preconnect hint.
+  await test('FP regression: bare anchor links and prefetch hints are NOT tech usage', () => {
+    // mouseflow.com FP class: <link rel="dns-prefetch" href="https://fast.wistia.com">
+    const prefetchHtml = '<html><head><link data-rocket-prefetch href="https://fast.wistia.com" rel="dns-prefetch"><link rel="preconnect" href="//mux.com"></head><body>powered by</body></html>';
+    const prefetchNames = matchSignatures({}, prefetchHtml).map((m) => m.name);
+    assert.ok(!prefetchNames.includes('Wistia'), 'dns-prefetch hint must not detect Wistia');
+    assert.ok(!prefetchNames.includes('Mux'), 'preconnect hint must not detect Mux');
+
+    // tailwindcss.com FP class: sponsor <a href> links in a footer grid.
+    const anchorHtml = '<div><a href="https://mux.com/?utm_source=tailwindcss">Mux</a><a href="https://imagekit.io/">ImageKit</a><a href="https://sanity.io/?utm_source=tailwind">Sanity</a></div>';
+    const anchorNames = matchSignatures({}, anchorHtml).map((m) => m.name);
+    assert.ok(!anchorNames.includes('Mux'), 'anchor link must not detect Mux');
+    assert.ok(!anchorNames.includes('ImageKit'), 'anchor link must not detect ImageKit');
+    assert.ok(!anchorNames.includes('Sanity'), 'anchor link must not detect Sanity');
+  });
+
+  await test('FP regression: bare "hugo" prose does not detect Hugo; generator meta does', () => {
+    const prose = matchSignatures({}, '<body>the hugo the author wrote in his hugo years</body>').map((m) => m.name);
+    assert.ok(!prose.includes('Hugo'), 'bare "hugo" prose must not detect Hugo');
+    const generated = matchSignatures({}, '<meta name="generator" content="Hugo 0.120">').map((m) => m.name);
+    assert.ok(generated.includes('Hugo'), 'generator meta must detect Hugo');
+  });
+
+  await test('FP regression: host-shaped pattern STILL fires on a real resource load', () => {
+    // A genuine script/src load of the same vendor must still be detected.
+    const loadHtml = '<html><script src="https://mux.com/latest/js/player.js"></script><script src="https://cdn.sanity.io/images/x/logo.png"></script><script src="https://js.stripe.com/v3/"></script></html>';
+    const names = matchSignatures({}, loadHtml).map((m) => m.name);
+    assert.ok(names.includes('Mux'), 'src load of mux.com should detect Mux');
+    assert.ok(names.includes('Sanity'), 'src load of cdn.sanity.io should detect Sanity');
+    assert.ok(names.includes('Stripe'), 'src load of js.stripe.com/v3 should detect Stripe');
+  });
+
   await test('header matching is case-insensitive on keys', () => {
     const names = matchSignatures({ 'X-Powered-By': 'Nuxt', 'Server': 'Vercel' }, '').map(m => m.name);
     assert.ok(names.includes('Nuxt.js'), 'should match Nuxt via uppercase header key');
