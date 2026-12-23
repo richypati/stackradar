@@ -22,8 +22,12 @@
     "seo",
     "saas"
   ],
-  "author": "Antigravity Agent",
+  "author": "Ricardo Patiño",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/richypati/stackradar.git"
+  },
   "dependencies": {
     "better-sqlite3": "^12.10.1",
     "cors": "^2.8.5",

@@ -1,5 +1,12 @@
 node_modules/
 .env
+.env.*
+!.env.example
+.dev.vars
+*.pem
+*.key
+.wrangler/
+.scratch/
 stackradar.db-shm
 stackradar.db-wal
 .vercel/
